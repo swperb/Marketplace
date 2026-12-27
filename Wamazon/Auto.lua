@@ -33,7 +33,7 @@ function ns.AutoTick()
     for _, b in ipairs(ns.List(true)) do
         if worthAsking(b, now) then
             lastAuto, autoTold[b.buyer] = now, now
-            ns.Whisper(b)
+            ns.Whisper(b, true)
             ns.Say("Whispered " .. ns.ShortName(b.buyer) .. " about " .. (b.match.link or b.match.name) .. ".")
             return
         end

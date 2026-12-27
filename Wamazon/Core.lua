@@ -249,6 +249,19 @@ function ns.OnCooldown(buyer)
     return last and GetTime() - last < WHISPER_COOLDOWN
 end
 
+-- Added to the first automatic whisper each buyer gets. Settings can turn it off.
+local PLUG = " (Sent with Wamazon, free on CurseForge, for an easier time selling!)"
+local SHORT_PLUG = " (Sent with Wamazon)"
+local MAX_CHAT = 255         -- the game's limit, item link included
+local plugged = {}           -- buyer -> true
+
+local function addPlug(msg)
+    for _, plug in ipairs({ PLUG, SHORT_PLUG }) do
+        if #msg + #plug <= MAX_CHAT then return msg .. plug end
+    end
+    return msg
+end
+
 local function whisperText(b)
     local item = b.match
     local msg = ("Hi! I have %dx %s for you."):format(b.give, item.link or item.name)
@@ -266,7 +279,7 @@ function ns.ChatBlocked()
 end
 
 -- Called by the poster button, and by the automatic mode in Auto.lua.
-function ns.Whisper(b)
+function ns.Whisper(b, automatic)
     if not b.match or ns.OnCooldown(b.buyer) then return end
     if b.demo then
         say("Sample poster, nothing sent. The whisper would be: " .. whisperText(b))
@@ -276,7 +289,12 @@ function ns.Whisper(b)
         say("The game blocks add-on whispers in here. Try again once you are outside.")
         return
     end
-    C_ChatInfo.SendChatMessage(whisperText(b), "WHISPER", nil, b.buyer)
+    local msg = whisperText(b)
+    if automatic and WamazonDB.plug and not plugged[b.buyer] then
+        msg = addPlug(msg)
+        plugged[b.buyer] = true
+    end
+    C_ChatInfo.SendChatMessage(msg, "WHISPER", nil, b.buyer)
     whispered[b.buyer] = GetTime()
     b.asked = true
     refreshUI()
@@ -340,6 +358,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         WamazonDB = WamazonDB or MarketplaceDB or {}
         if WamazonDB.sound == nil then WamazonDB.sound = true end
         if WamazonDB.popups == nil then WamazonDB.popups = true end
+        if WamazonDB.plug == nil then WamazonDB.plug = true end
         WamazonDB.keep = WamazonDB.keep or {}
         WamazonDB.minimum = WamazonDB.minimum or 0
         ns.InitLedger()

@@ -294,6 +294,7 @@ function createSettings()
         for i, value in ipairs(MINIMUMS) do if value == WamazonDB.minimum then nextIndex = i % #MINIMUMS + 1 end end
         WamazonDB.minimum = MINIMUMS[nextIndex]
     end)
+    s.plug = row(-232, function() WamazonDB.plug = not WamazonDB.plug end)
     s.keepTitle = board:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     s.keepTitle:SetPoint("TOPLEFT", 280, -104)
     for i = 1, KEEP_ROWS do
@@ -324,6 +325,7 @@ local function showSettings(shown)
     board.summary:SetText("Kept items are never offered to anyone. Use the Keep button on a poster to add one.")
     s.auto:SetText("Automatic whispers and trades: " .. onOff(WamazonDB.auto))
     s.popups:SetText("Pop-up posters: " .. onOff(WamazonDB.popups))
+    s.plug:SetText("Mention Wamazon to buyers: " .. onOff(WamazonDB.plug))
     s.sound:SetText("Coin sound: " .. onOff(WamazonDB.sound))
     s.minimum:SetText("Ignore offers under: " .. (WamazonDB.minimum > 0 and plainMoney(WamazonDB.minimum) or "no limit"))
     s.keepTitle:SetText(#kept == 0 and "Items you keep: none"
@@ -506,7 +508,7 @@ end
 -- Asked once, the first time the add-on runs: nothing is sent without a yes.
 function ns.AskAuto()
     present("Interface\\Icons\\INV_Misc_Coin_01",
-        "Whisper buyers for you automatically? Messages go out under your name.",
+        "Whisper buyers for you automatically? Messages go out under your name and mention Wamazon.",
         "Yes, do it", "No thanks",
         function() popup.asking = nil WamazonDB.auto = true ns.Say("Automatic mode is on.") ns.Refresh() end,
         function() popup.asking = nil WamazonDB.auto = false ns.Say("Automatic mode is off. Turn it on with /wamazon auto.") ns.Refresh() end,

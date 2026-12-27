@@ -6,7 +6,7 @@ Buyers do not need the add-on: it reads ordinary "WTB" chat messages and answers
 ## Features
 
 - **Poster board** of everyone buying in chat, with the items you are carrying first
-- **Automatic mode** (asks before it is first turned on): whispers buyers, spots replies and puts the right items in the trade window
+- **Automatic mode** (asks before it is first turned on): whispers buyers, spots replies and puts the right items in the trade window. The first automatic whisper to each buyer mentions Wamazon; Settings turns that off
 - **COD mail** filled in for you, with the price checked
 - **Price check** against vendor prices and, if installed, Auctionator
 - **Vendor saver** that warns you before you vendor something people want
@@ -18,7 +18,7 @@ You always press Trade and Send yourself.
 
 ## Install
 
-Download `Wamazon-0.3.1.zip` from [Releases](https://github.com/swperb/Wamazon/releases/latest), unzip it into `World of Warcraft\_forever_\Interface\AddOns`, and restart the game.
+Download `Wamazon-0.3.2.zip` from [Releases](https://github.com/swperb/Wamazon/releases/latest), unzip it into `World of Warcraft\_forever_\Interface\AddOns`, and restart the game.
 
 ## Commands
 

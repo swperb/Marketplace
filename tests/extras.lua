@@ -83,6 +83,16 @@ eq("undecided",WamazonDB.auto,nil)
 chat("WTB 20x "..A.." 2g each","Bob") ns.AutoTick() eq("silent before yes",#sent,0)
 runTimers() eq("question stays up",press("Yes, do it"),true) eq("yes",WamazonDB.auto,true)
 ns.AutoTick() eq("sends after yes",#sent,1)
+-- plug: once per buyer, automatic only, within the chat limit, can be turned off
+eq("plug",sent[1][1]:find("Sent with Wamazon, free on CurseForge",1,true)~=nil,true) LOG("auto: "..sent[1][1])
+now=130 local bob=find("Bob") ns.Whisper(bob,true) eq("plug once",sent[2][1]:find("Wamazon",1,true),nil)
+bag[4]=stack(77,20,("Very Long Item Name "):rep(4)) fire("BAG_UPDATE_DELAYED")
+chat("WTB 20x "..L(77,("Very Long Item Name "):rep(4)).." 2g50s each","Len") ns.Whisper(find("Len"),true) eq("fits",#sent[3][1]<=255,true) eq("short plug",sent[3][1]:find("(Sent with Wamazon)",1,true)~=nil,true)
+chat("WTB 5x "..B.." 5g each","Man") ns.Whisper(find("Man")) eq("click has no plug",sent[4][1]:find("Wamazon",1,true),nil)
+ns.Show("settings") eq("plug switch",press("Mention Wamazon to buyers: ON"),true)
+chat("WTB 5x "..B.." 5g each","Off") ns.Whisper(find("Off"),true) eq("plug off",sent[5][1]:find("Wamazon",1,true),nil)
+for _,w in ipairs{"Bob","Len","Man","Off"} do ns.bounties[find(w).key]=nil end bag[4]=nil fire("BAG_UPDATE_DELAYED") sent={sent[1]}
+chat("WTB 20x "..A.." 2g each","Bob") ns.Whisper(bob) sent={sent[1]} now=100
 -- keep list
 chat("WTB 10x "..A.." 3g each","Cat") eq("matched",find("Cat").match~=nil,true)
 ns.Keep(2450,"Briarthorn") eq("kept",find("Cat").match,nil) now=200 ns.AutoTick() eq("kept not offered",#sent,1)
