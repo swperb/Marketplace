@@ -18,7 +18,7 @@ You always press Trade and Send yourself.
 
 ## Install
 
-Copy the `Marketplace` folder into `World of Warcraft\_forever_\Interface\AddOns` and restart the game.
+Download `Marketplace-0.3.0.zip` from [Releases](https://github.com/swperb/Marketplace/releases/latest), unzip it into `World of Warcraft\_forever_\Interface\AddOns`, and restart the game.
 
 ## Commands
 
@@ -28,7 +28,6 @@ Copy the `Marketplace` folder into `World of Warcraft\_forever_\Interface\AddOns
 
 - Understands English requests only.
 - Does nothing in dungeons and raids, where the game restricts add-on chat.
-- Early version: tested in a simulated client, with little testing in the real game so far.
 
 ## Tests
 
