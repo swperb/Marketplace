@@ -1,0 +1,248 @@
+-- Turns a chat line into a list of things somebody wants to buy.
+-- No game API is used here, so this file can be tested outside the game.
+local _, ns = ...
+local Parser = {}
+ns.Parser = Parser
+
+local function set(list)
+    local t = {}
+    for word in list:gmatch("%S+") do t[word] = true end
+    return t
+end
+
+local BUY = set("wtb buying")
+local STOP = set("wts wtt selling trading lfm lfg lfw")
+-- Requests for a service, not for an item you could be carrying.
+local SERVICE = set("boost boosts boosting port ports portal portals summon summons run runs carry tank healer heals dps guild enchant enchants enchanter crafter lockpick lockpicking gdkp")
+local FILLER = set("a all also any at bulk buy can cod each ea apiece for have i in lots mail max me more my need now of offer offering on or pay paying pc per please pls plz pm price pst some stack stacks stk stks the to up w want whisper will with x you your")
+-- Words that mean the buyer is in a hurry.
+local RUSH = set("asap urgent urgently rush hurry quickly fast rn")
+for word in pairs(RUSH) do FILLER[word] = true end
+local STACK = set("stack stacks stk stks")
+local EACH = set("each ea apiece pc")
+local COIN = { g = 10000, gold = 10000, s = 100, silver = 100, c = 1, copper = 1 }
+-- "20 copper ore" is a quantity, not a price.
+local METAL_NOUN = set("ore ores bar bars rod rods tube tubes modulator bolt bolts")
+local MAX_WORDS = 6
+
+-- "1,000" is a thousand; "1,5" is one and a half.
+local function toNumber(s)
+    if s:find(",%d%d%d$") or s:find(",%d%d%d[,%.]") then
+        s = s:gsub(",", "")
+    else
+        s = s:gsub(",", ".")
+    end
+    return tonumber(s)
+end
+
+local function tokenize(text)
+    local links = {}
+    -- Pull item links out first, so words inside item names are never read as chat.
+    text = text:gsub("|Hitem:(%d+)([^|]*)|h%[(.-)%]|h", function(id, rest, name)
+        -- Drop any quality icon embedded in the displayed name.
+        name = name:gsub("|A.-|a", ""):gsub("|T.-|t", ""):gsub("%s+$", "")
+        links[#links + 1] = { itemID = tonumber(id), name = name, link = "item:" .. id .. rest }
+        return "\1" .. #links .. "\1"
+    end)
+    text = text:gsub("|H.-|h(.-)|h", " ")          -- other links (enchants, quests)
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|r", "")
+    text = text:gsub("{.-}", " "):lower()          -- raid icons such as {star}
+    text = text:gsub("want%s+to%s+buy", "wtb"):gsub("looking%s+to%s+buy", "wtb")
+    text = text:gsub("want%s+to%s+sell", "wts"):gsub("looking%s+to%s+sell", "wts")
+
+    local tokens, pos = {}, 1
+    while pos <= #text do
+        local link = text:match("^\1(%d+)\1", pos)
+        local num = not link and text:match("^%d[%d%.,]*", pos)
+        local word = not link and not num and text:match("^[%a\128-\255'][%a\128-\255']*", pos)
+        if link then
+            tokens[#tokens + 1] = { kind = "link", item = links[tonumber(link)] }
+            pos = pos + #link + 2
+        elseif num then
+            num = num:gsub("[%.,]+$", "")
+            tokens[#tokens + 1] = { kind = "num", value = toNumber(num) or 0 }
+            pos = pos + #num
+        elseif word then
+            pos = pos + #word
+            word = word:gsub("'", "")
+            if word ~= "" then tokens[#tokens + 1] = { kind = "word", value = word } end
+        else
+            local ch = text:sub(pos, pos)
+            if ch == "," or ch == ";" then tokens[#tokens + 1] = { kind = "sep" } end
+            pos = pos + 1
+        end
+    end
+    return tokens
+end
+
+local function wordAt(tokens, i)
+    local t = tokens[i]
+    return t and t.kind == "word" and t.value or nil
+end
+
+-- Reads "2g 50s", "1.5g" or "1k" starting at a number. Returns copper, next index.
+local function readPrice(tokens, i)
+    local total, lastUnit = 0, math.huge
+    while tokens[i] and tokens[i].kind == "num" do
+        local unitWord = wordAt(tokens, i + 1)
+        local unit, width = COIN[unitWord or ""], 2
+        if unitWord == "k" or unitWord == "kg" then
+            unit = 10000000
+            local after = wordAt(tokens, i + 2)
+            if after == "g" or after == "gold" then width = 3 end
+        elseif unit and #unitWord > 1 and METAL_NOUN[wordAt(tokens, i + 2) or ""] then
+            unit = nil
+        end
+        if not unit or unit >= lastUnit then break end
+        total = total + tokens[i].value * unit
+        lastUnit = unit
+        i = i + width
+    end
+    if total > 0 then return math.floor(total + 0.5), i end
+end
+
+-- Reads what a price is for: "each", "per stack" or nothing stated.
+local function readUnit(tokens, i)
+    local w = wordAt(tokens, i)
+    if w == "per" or w == "a" then
+        local after = wordAt(tokens, i + 1)
+        if STACK[after or ""] then return "stack", i + 2 end
+        if w == "per" then return "each", i + 1 end
+    elseif STACK[w or ""] then
+        return "stack", i + 1
+    elseif EACH[w or ""] then
+        return "each", i + 1
+    end
+    return nil, i
+end
+
+-- Reads "20", "20x" or "2 stacks of". Returns amount, isStacks, next index.
+local function readQty(tokens, i)
+    local value, isStacks = tokens[i].value, false
+    i = i + 1
+    if wordAt(tokens, i) == "x" then i = i + 1 end
+    if STACK[wordAt(tokens, i) or ""] then isStacks, i = true, i + 1 end
+    if wordAt(tokens, i) == "of" then i = i + 1 end
+    return value, isStacks, i
+end
+
+local function setQty(entry, value, isStacks)
+    value = math.floor(value)
+    if value < 1 then return end
+    if isStacks then entry.stacks = value else entry.qty = value end
+end
+
+local function parseSegment(tokens, out)
+    local hasLink, rush = false, nil
+    for _, t in ipairs(tokens) do
+        if t.kind == "link" then hasLink = true end
+        if t.kind == "word" and RUSH[t.value] then rush = true end
+    end
+    if not hasLink then
+        for _, t in ipairs(tokens) do
+            if t.kind == "word" and SERVICE[t.value] then return end
+        end
+    end
+
+    local entries, current = {}, nil
+    local pending = {}  -- quantity or price seen before the item it belongs to
+    local function open(entry)
+        entry.qty, entry.stacks = pending.qty, pending.stacks
+        entry.price, entry.unit = pending.price, pending.unit
+        pending = {}
+        entries[#entries + 1] = entry
+        current = entry
+    end
+
+    local i = 1
+    while tokens[i] do
+        local t = tokens[i]
+        if t.kind == "link" then
+            open({ itemID = t.item.itemID, name = t.item.name, link = t.item.link })
+            i = i + 1
+        elseif t.kind == "sep" then
+            if not hasLink and current then current.closed = true end
+            i = i + 1
+        elseif t.kind == "num" then
+            local price, nextIndex = readPrice(tokens, i)
+            if price then
+                local unit
+                unit, i = readUnit(tokens, nextIndex)
+                local target = current or pending
+                if not target.price then target.price, target.unit = price, unit end
+            else
+                local value, isStacks
+                value, isStacks, i = readQty(tokens, i)
+                local following = tokens[i]
+                local startsNext = following and (following.kind == "link"
+                    or (not hasLink and current and current.closed
+                        and following.kind == "word" and not FILLER[following.value]))
+                setQty((startsNext or not current) and pending or current, value, isStacks)
+            end
+        else
+            if not hasLink and not FILLER[t.value] then
+                if not current or current.closed then open({ words = {} }) end
+                current.words[#current.words + 1] = t.value
+            elseif current and current.price and not current.unit then
+                -- "2g for each", "2g the stack"
+                current.unit = EACH[t.value] and "each" or STACK[t.value] and "stack" or nil
+            end
+            i = i + 1
+        end
+    end
+
+    for _, e in ipairs(entries) do
+        e.closed, e.rush = nil, rush
+        if e.words and #e.words <= MAX_WORDS then
+            e.name = table.concat(e.words, " ")
+            out[#out + 1] = e
+        elseif e.itemID then
+            out[#out + 1] = e
+        end
+    end
+end
+
+-- Returns a list of { name, itemID?, link?, words?, qty?, stacks?, price?, unit?, rush? }.
+-- price is in copper; unit is "each", "stack" or nil when the buyer did not say.
+function Parser.Parse(text)
+    local out, segment = {}, nil
+    for _, t in ipairs(tokenize(text)) do
+        if t.kind == "word" and BUY[t.value] then
+            if segment then parseSegment(segment, out) end
+            segment = {}
+        elseif t.kind == "word" and STOP[t.value] then
+            if segment then parseSegment(segment, out) end
+            segment = nil
+        elseif segment then
+            segment[#segment + 1] = t
+        end
+    end
+    if segment then parseSegment(segment, out) end
+    return out
+end
+
+-- Splits an item name the same way chat text is split.
+function Parser.NameWords(name)
+    local words = {}
+    for word in name:lower():gsub("'", ""):gmatch("[%a\128-\255]+") do
+        if not FILLER[word] then words[#words + 1] = word end
+    end
+    return words
+end
+
+local function sameWord(a, b)
+    return a == b or a == b .. "s" or a == b .. "es" or a .. "s" == b
+end
+
+-- "exact" when the request is just this item's name, "maybe" when the name
+-- appears among other words, nil when it is not there.
+function Parser.MatchWords(request, item)
+    if #item == 0 or #item > #request then return nil end
+    for start = 0, #request - #item do
+        local ok = true
+        for i = 1, #item do
+            if not sameWord(request[start + i], item[i]) then ok = false break end
+        end
+        if ok then return #item == #request and "exact" or "maybe" end
+    end
+end

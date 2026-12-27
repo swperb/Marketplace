@@ -1,0 +1,515 @@
+-- The poster board and the small on-screen button that opens it.
+local _, ns = ...
+
+local COLS, ROWS = 3, 2
+local CARD_W, CARD_H, GAP = 180, 222, 10
+local PER_PAGE = COLS * ROWS
+local INK = { 0.23, 0.13, 0.05 }
+
+local board, badge
+local cards = {}
+local page = 1
+local onlyMatches = true
+local tab = "board"
+local TABS = { { "board", "Board" }, { "farm", "Farm" }, { "earnings", "Earnings" }, { "settings", "Settings" } }
+local KEEP_ROWS = 10
+local MINIMUMS = { 0, 5000, 10000, 50000, 100000 }
+local FARM_ROWS = 14
+
+local function paint(frame, bg, border)
+    frame:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 2,
+    })
+    frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
+    frame:SetBackdropBorderColor(border[1], border[2], border[3], 1)
+end
+
+local function label(parent, font, y, height)
+    local fs = parent:CreateFontString(nil, "OVERLAY", font)
+    fs:SetPoint("TOPLEFT", 10, y)
+    fs:SetPoint("TOPRIGHT", -10, y)
+    if height then fs:SetHeight(height) end
+    fs:SetTextColor(INK[1], INK[2], INK[3])
+    fs:SetShadowOffset(0, 0)
+    return fs
+end
+
+local function makeMovable(frame, dbKey)
+    frame:SetMovable(true)
+    frame:SetClampedToScreen(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, relPoint, x, y = self:GetPoint()
+        MarketplaceDB[dbKey] = { point, relPoint, x, y }
+    end)
+end
+
+local function restore(frame, dbKey, point, x, y)
+    local p = MarketplaceDB[dbKey]
+    frame:ClearAllPoints()
+    if p then
+        frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    else
+        frame:SetPoint(point, UIParent, point, x, y)
+    end
+end
+
+local function age(seconds)
+    if seconds < 60 then return "just now" end
+    return math.floor(seconds / 60) .. " min ago"
+end
+
+-- Money colours are too pale to read on parchment.
+local plainMoney = ns.PlainMoney
+
+local function createCard(index)
+    local card = CreateFrame("Frame", nil, board, "BackdropTemplate")
+    card:SetSize(CARD_W, CARD_H)
+    local col, row = (index - 1) % COLS, math.floor((index - 1) / COLS)
+    card:SetPoint("TOPLEFT", 15 + col * (CARD_W + GAP), -94 - row * (CARD_H + GAP))
+    paint(card, { 0.87, 0.77, 0.56 }, { 0.36, 0.22, 0.10 })
+    card:EnableMouse(true)
+
+    card.title = label(card, "GameFontNormalLarge", -10)
+    card.title:SetText("WANTED")
+    card.icon = card:CreateTexture(nil, "ARTWORK")
+    card.icon:SetSize(40, 40)
+    card.icon:SetPoint("TOP", 0, -32)
+    card.name = label(card, "GameFontNormal", -78, 28)
+    card.offer = label(card, "GameFontNormal", -108, 14)
+    card.have = label(card, "GameFontNormalSmall", -126, 26)
+    card.buyer = label(card, "GameFontNormalSmall", -156, 24)
+
+    card.stamp = card:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    card.stamp:SetPoint("CENTER", card.icon, "CENTER")
+    card.stamp:SetText("** PAID **")
+    card.stamp:SetTextColor(0.75, 0.05, 0.05)
+
+    card.whisper = CreateFrame("Button", nil, card, "UIPanelButtonTemplate")
+    card.whisper:SetSize(108, 24)
+    card.whisper:SetPoint("BOTTOMLEFT", 8, 10)
+    card.keep = CreateFrame("Button", nil, card, "UIPanelButtonTemplate")
+    card.keep:SetSize(54, 24)
+    card.keep:SetPoint("BOTTOMRIGHT", -8, 10)
+    card.keep:SetText("Keep")
+    card.keep:SetScript("OnClick", function()
+        local match = card.bounty.match
+        if match then ns.Keep(match.itemID, match.name) end
+    end)
+    card.whisper:SetScript("OnClick", function()
+        if card.mail then ns.FillMail(card.bounty) else ns.Whisper(card.bounty) end
+    end)
+
+    card.close = CreateFrame("Button", nil, card, "UIPanelCloseButton")
+    card.close:SetSize(20, 20)
+    card.close:SetPoint("TOPRIGHT", -3, -3)
+    card.close:SetScript("OnClick", function() ns.Dismiss(card.bounty) end)
+
+    card:SetScript("OnEnter", function(self)
+        local b = self.bounty
+        local link = b.link or (b.match and b.match.link)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if link then
+            GameTooltip:SetHyperlink(link)
+            GameTooltip:AddLine(" ")
+        else
+            GameTooltip:SetText("Marketplace")
+        end
+        GameTooltip:AddLine(ns.ShortName(b.buyer) .. " wrote:", 1, 0.82, 0)
+        GameTooltip:AddLine(b.text, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    card:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return card
+end
+
+local function fillCard(card, b)
+    card.bounty = b
+    card.title:SetText(b.rush and "WANTED - RUSH" or "WANTED")
+    card.stamp:SetShown(b.paidAt ~= nil)
+    card.icon:SetAlpha(b.paidAt and 0.3 or 1)
+    local itemID = b.itemID or (b.match and b.match.itemID)
+    card.icon:SetTexture(itemID and C_Item.GetItemIconByID(itemID) or "Interface\\Icons\\INV_Misc_QuestionMark")
+
+    local amount = b.qty and (b.qty .. "x ")
+        or b.stacks and (b.stacks .. (b.stacks == 1 and " stack: " or " stacks: ")) or ""
+    card.name:SetText(amount .. b.name)
+
+    if b.price then
+        local unit = b.unit == "each" and " each" or b.unit == "stack" and " per stack" or " offered"
+        card.offer:SetText(plainMoney(b.price) .. unit .. (b.verdict == "low" and " (low)" or b.verdict == "good" and " (good)" or ""))
+    else
+        card.offer:SetText("No price given")
+    end
+
+    if not b.match then
+        card.have:SetText("Not in your bags")
+    elseif b.matchKind == "maybe" then
+        card.have:SetText(("Possible match: %dx %s"):format(b.match.count, b.match.name))
+    elseif b.payout and b.unit then
+        card.have:SetText(("You have %d\nWorth %s"):format(b.match.count, plainMoney(b.payout)))
+    else
+        card.have:SetText(("You have %d"):format(b.match.count))
+    end
+    local progress = b.paidAt and "paid" or b.declined and "said no" or b.mailed and "COD sent" or b.replied and "replied!" or b.asked and "whispered"
+    card.buyer:SetText(ns.ShortName(b.buyer) .. (progress and " - " .. progress or "") .. "\n" .. age(GetTime() - b.time))
+
+    card.keep:SetEnabled(b.match ~= nil and not b.paidAt)
+    local cooling = ns.OnCooldown(b.buyer)
+    card.mail = b.asked and not b.mailed and ns.MailOpen() and ns.CanFill(b)
+    if b.paidAt then
+        card.whisper:SetText("Paid")
+    elseif card.mail then
+        card.whisper:SetText("Fill COD mail")
+    elseif cooling then
+        card.whisper:SetText("Whispered")
+    else
+        card.whisper:SetText(not b.match and "Not in bags" or b.asked and "Whisper again" or "Whisper buyer")
+    end
+    card.whisper:SetEnabled(not b.paidAt and (card.mail or (b.match ~= nil and not cooling)))
+    card:Show()
+end
+
+local createSettings  -- defined further down
+
+local function createBoard()
+    board = CreateFrame("Frame", "MarketplaceBoardFrame", UIParent, "BackdropTemplate")
+    board:Hide()
+    board:SetSize(30 + COLS * CARD_W + (COLS - 1) * GAP, 134 + ROWS * CARD_H + (ROWS - 1) * GAP)
+    board:SetFrameStrata("HIGH")
+    board:EnableMouse(true)
+    paint(board, { 0.20, 0.12, 0.06, 0.97 }, { 0.10, 0.06, 0.03 })
+    makeMovable(board, "boardPos")
+    restore(board, "boardPos", "CENTER", 0, 0)
+    tinsert(UISpecialFrames, "MarketplaceBoardFrame")  -- Escape closes it
+
+    local title = board:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    title:SetPoint("TOPLEFT", 16, -14)
+    title:SetText("Marketplace")
+
+    CreateFrame("Button", nil, board, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -4, -4)
+
+    board.filter = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
+    board.filter:SetSize(170, 24)
+    board.filter:SetPoint("TOPRIGHT", -15, -44)
+    board.filter:SetScript("OnClick", function()
+        onlyMatches = not onlyMatches
+        page = 1
+        ns.Refresh()
+    end)
+
+    board.auto = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
+    board.auto:SetSize(130, 24)
+    board.auto:SetPoint("TOPRIGHT", -40, -12)
+    board.auto:SetScript("OnClick", ns.ToggleAuto)
+
+    board.tabs = {}
+    for i, t in ipairs(TABS) do
+        local button = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
+        button:SetSize(92, 24)
+        button:SetPoint("TOPLEFT", 15 + (i - 1) * 94, -44)
+        button:SetText(t[2])
+        button:SetScript("OnClick", function() ns.Show(t[1]) end)
+        board.tabs[t[1]] = button
+    end
+
+    board.summary = board:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    board.summary:SetPoint("TOPLEFT", 16, -75)
+
+    board.empty = board:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    board.empty:SetPoint("CENTER")
+    board.empty:SetWidth(380)
+
+    board.prev = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
+    board.prev:SetSize(80, 22)
+    board.prev:SetPoint("BOTTOMLEFT", 15, 10)
+    board.prev:SetText("Previous")
+    board.prev:SetScript("OnClick", function() page = page - 1 ns.Refresh() end)
+
+    board.next = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
+    board.next:SetSize(80, 22)
+    board.next:SetPoint("BOTTOMRIGHT", -15, 10)
+    board.next:SetText("Next")
+    board.next:SetScript("OnClick", function() page = page + 1 ns.Refresh() end)
+
+    board.pageText = board:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    board.pageText:SetPoint("BOTTOM", 0, 15)
+
+    for i = 1, PER_PAGE do cards[i] = createCard(i) end
+
+    -- Farm tab: one line of text per column, row by row.
+    board.farm = {}
+    for row = 0, FARM_ROWS do
+        local cells = {}
+        for col, spec in ipairs({ { 16, 140 }, { 160, 220 }, { 384, 100 }, { 488, 90 } }) do
+            local fs = board:CreateFontString(nil, "OVERLAY", row == 0 and "GameFontNormal" or "GameFontHighlightSmall")
+            fs:SetPoint("TOPLEFT", spec[1], -100 - row * 28)
+            fs:SetWidth(spec[2])
+            fs:SetJustifyH("LEFT")
+            cells[col] = fs
+        end
+        board.farm[row] = cells
+    end
+
+    board.earn = {}
+    for i = 1, 4 do
+        local fs = board:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        fs:SetJustifyH("LEFT")
+        fs:SetJustifyV("TOP")
+        fs:SetSpacing(6)
+        fs:SetWidth(i == 1 and 540 or 178)
+        fs:SetPoint("TOPLEFT", i == 1 and 16 or 16 + (i - 2) * 188, i == 1 and -104 or -250)
+        board.earn[i] = fs
+    end
+    board.share = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
+    board.share:SetSize(150, 24)
+    board.share:SetPoint("TOPRIGHT", -15, -104)
+    board.share:SetText("Share with guild")
+    board.share:SetScript("OnClick", function() ns.Share() end)
+    createSettings()
+end
+
+-- Settings tab ----------------------------------------------------------------
+
+function createSettings()
+    local s = { toggles = {}, keep = {} }
+    board.settings = s
+    local function row(y, onClick)
+        local button = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
+        button:SetSize(230, 26)
+        button:SetPoint("TOPLEFT", 16, y)
+        button:SetScript("OnClick", function() onClick() ns.Refresh() end)
+        s.toggles[#s.toggles + 1] = button
+        return button
+    end
+    s.auto = row(-104, ns.ToggleAuto)
+    s.popups = row(-136, function() MarketplaceDB.popups = not MarketplaceDB.popups end)
+    s.sound = row(-168, function() MarketplaceDB.sound = not MarketplaceDB.sound end)
+    s.minimum = row(-200, function()
+        local nextIndex = 1
+        for i, value in ipairs(MINIMUMS) do if value == MarketplaceDB.minimum then nextIndex = i % #MINIMUMS + 1 end end
+        MarketplaceDB.minimum = MINIMUMS[nextIndex]
+    end)
+    s.keepTitle = board:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    s.keepTitle:SetPoint("TOPLEFT", 280, -104)
+    for i = 1, KEEP_ROWS do
+        local button = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
+        button:SetSize(280, 24)
+        button:SetPoint("TOPLEFT", 280, -100 - i * 28)
+        button:SetScript("OnClick", function(self) ns.StopKeeping(self.itemID) end)
+        s.keep[i] = button
+    end
+end
+
+local function showSettings(shown)
+    local s = board.settings
+    for _, button in ipairs(s.toggles) do button:SetShown(shown) end
+    local kept = {}
+    for id, name in pairs(MarketplaceDB.keep) do kept[#kept + 1] = { id, name } end
+    table.sort(kept, function(a, b) return a[2] < b[2] end)
+    for i, button in ipairs(s.keep) do
+        local k = shown and kept[i]
+        button:SetShown(k and true or false)
+        if k then
+            button.itemID = k[1]
+            button:SetText("Stop keeping " .. k[2])
+        end
+    end
+    if not shown then s.keepTitle:SetText("") return end
+    local function onOff(value) return value and "ON" or "OFF" end
+    board.summary:SetText("Kept items are never offered to anyone. Use the Keep button on a poster to add one.")
+    s.auto:SetText("Automatic whispers and trades: " .. onOff(MarketplaceDB.auto))
+    s.popups:SetText("Pop-up posters: " .. onOff(MarketplaceDB.popups))
+    s.sound:SetText("Coin sound: " .. onOff(MarketplaceDB.sound))
+    s.minimum:SetText("Ignore offers under: " .. (MarketplaceDB.minimum > 0 and plainMoney(MarketplaceDB.minimum) or "no limit"))
+    s.keepTitle:SetText(#kept == 0 and "Items you keep: none"
+        or #kept > KEEP_ROWS and ("Items you keep (first %d of %d)"):format(KEEP_ROWS, #kept) or "Items you keep")
+end
+
+local function showFarm(shown)
+    local list = shown and ns.FarmList() or {}
+    local header = { "Item", "Where", "Each", "Est. per hour" }
+    for row = 0, FARM_ROWS do
+        local f = list[row]
+        local text = row == 0 and shown and header or f and {
+            f.name .. (f.buyers > 0 and (" |cffffd700(" .. f.buyers .. " buying)|r") or ""),
+            f.where, ns.Money(f.each) .. "\n|cff999999" .. f.source .. "|r", ns.Money(f.perHour),
+        } or {}
+        for col = 1, 4 do board.farm[row][col]:SetText(text[col] or "") end
+    end
+    if shown then
+        board.summary:SetText("Best farms for your level and skills. Per-hour figures are rough guesses based on Classic.")
+    end
+end
+
+local function showEarnings(shown)
+    if not shown then
+        for i = 1, 4 do board.earn[i]:SetText("") end
+        return
+    end
+    local r = ns.EarningsReport()
+    board.summary:SetText("Your sales through Marketplace, by trade and COD mail.")
+    board.earn[1]:SetText(("|cffffd700%s|r\nEarned: %s in %d sales\nToday: %s\n%s"):format(
+        r.rank, ns.Money(r.total), r.sales, ns.Money(r.today),
+        r.nextRank and (ns.Money(r.need) .. " to go until " .. r.nextRank) or "Top rank reached!"))
+    for i, column in ipairs({ { "Best days", r.days }, { "Best customers", r.buyers }, { "Best sellers", r.items } }) do
+        local lines = { "|cffffd700" .. column[1] .. "|r" }
+        for n, entry in ipairs(column[2]) do lines[#lines + 1] = n .. ". " .. entry[1] .. "  " .. ns.Money(entry[2]) end
+        if #lines == 1 then lines[2] = "Nothing yet" end
+        board.earn[i + 1]:SetText(table.concat(lines, "\n"))
+    end
+end
+
+function ns.Refresh()
+    local matches = ns.List(true)
+    local open = 0
+    for _, b in ipairs(matches) do if not b.paidAt then open = open + 1 end end
+    if badge then badge.count:SetText(open > 0 and open or "") end
+    if not board or not board:IsShown() then return end
+
+    board.auto:SetText(MarketplaceDB.auto and "Automatic: ON" or "Automatic: OFF")
+    for name, button in pairs(board.tabs) do button:SetEnabled(name ~= tab) end
+    showFarm(tab == "farm")
+    showEarnings(tab == "earnings")
+    showSettings(tab == "settings")
+    board.share:SetShown(tab == "earnings")
+    board.filter:SetShown(tab == "board")
+    if tab ~= "board" then
+        for i = 1, PER_PAGE do cards[i]:Hide() end
+        board.empty:Hide()
+        board.prev:Hide()
+        board.next:Hide()
+        board.pageText:SetText("")
+        return
+    end
+
+    local all = ns.List(false)
+    local list = onlyMatches and matches or all
+    local pages = math.max(1, math.ceil(#list / PER_PAGE))
+    page = math.max(1, math.min(page, pages))
+
+    for i = 1, PER_PAGE do
+        local b = list[(page - 1) * PER_PAGE + i]
+        if b then fillCard(cards[i], b) else cards[i]:Hide() end
+    end
+
+    board.summary:SetText(("%d wanted, %d in your bags"):format(#all, #matches))
+    board.filter:SetText(onlyMatches and "Show all requests" or "Show my matches")
+    board.empty:SetShown(#list == 0)
+    board.empty:SetText(#all > 0 and "Nobody wants what you are carrying right now. Show all requests to see what is in demand."
+        or "No buyers heard yet. Posters go up as people ask in chat. Trade chat is busiest in a city.")
+    board.prev:SetShown(pages > 1)
+    board.next:SetShown(pages > 1)
+    board.prev:SetEnabled(page > 1)
+    board.next:SetEnabled(page < pages)
+    board.pageText:SetText(pages > 1 and ("Page %d of %d"):format(page, pages) or "")
+end
+
+function ns.Show(name)
+    tab = name or tab
+    if not board then createBoard() end
+    board:Show()
+    ns.Refresh()
+end
+
+function ns.Toggle()
+    if board and board:IsShown() then board:Hide() else ns.Show() end
+end
+
+function ns.CreateButton()
+    badge = CreateFrame("Button", "MarketplaceOpenButton", UIParent, "BackdropTemplate")
+    badge:SetSize(36, 36)
+    paint(badge, { 0.87, 0.77, 0.56 }, { 0.36, 0.22, 0.10 })
+    makeMovable(badge, "buttonPos")
+    restore(badge, "buttonPos", "RIGHT", -220, 120)
+
+    local icon = badge:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("TOPLEFT", 3, -3)
+    icon:SetPoint("BOTTOMRIGHT", -3, 3)
+    icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
+    badge.count = badge:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+    badge.count:SetPoint("BOTTOMRIGHT", -2, 2)
+
+    badge:SetScript("OnClick", function() ns.Toggle() end)
+    badge:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText("Marketplace")
+        GameTooltip:AddLine("Click to open the board. Drag to move.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    badge:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+-- Pop-up poster ---------------------------------------------------------------
+
+local popup
+
+local function popupButton(text, x, onClick)
+    local button = CreateFrame("Button", nil, popup, "UIPanelButtonTemplate")
+    button:SetSize(90, 24)
+    button:SetPoint("BOTTOMLEFT", x, 10)
+    button:SetText(text)
+    button:SetScript("OnClick", onClick)
+    return button
+end
+
+local function createPopup()
+    popup = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    popup:Hide()
+    popup:SetSize(304, 112)
+    popup:SetFrameStrata("HIGH")
+    popup:EnableMouse(true)
+    paint(popup, { 0.87, 0.77, 0.56 }, { 0.36, 0.22, 0.10 })
+    makeMovable(popup, "popupPos")
+    restore(popup, "popupPos", "TOP", 0, -140)
+    popup.icon = popup:CreateTexture(nil, "ARTWORK")
+    popup.icon:SetSize(44, 44)
+    popup.icon:SetPoint("TOPLEFT", 12, -14)
+    popup.text = popup:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    popup.text:SetPoint("TOPLEFT", 66, -12)
+    popup.text:SetSize(226, 56)
+    popup.text:SetJustifyH("LEFT")
+    popup.text:SetTextColor(INK[1], INK[2], INK[3])
+    popup.text:SetShadowOffset(0, 0)
+    popup.left = popupButton("Whisper", 10, function() popup:Hide() popup.onLeft() end)
+    popup.middle = popupButton("Open board", 107, function() popup:Hide() ns.Show("board") end)
+    popup.right = popupButton("Close", 204, function() popup:Hide() popup.onRight() end)
+end
+
+local function present(icon, text, left, right, onLeft, onRight, showBoard)
+    if not popup then createPopup() end
+    popup.icon:SetTexture(icon)
+    popup.text:SetText(text)
+    popup.left:SetText(left)
+    popup.right:SetText(right)
+    popup.onLeft, popup.onRight = onLeft, onRight
+    popup.middle:SetShown(showBoard)
+    popup.token = (popup.token or 0) + 1
+    popup:Show()
+    return popup.token
+end
+
+function ns.ShowPopup(b, count)
+    if popup and popup:IsShown() and popup.asking then return end  -- never cover the first-run question
+    local text = ("%sWANTED: %s\n%s%s"):format(b.rush and "RUSH! " or "", b.match.name, ns.ShortName(b.buyer),
+        b.price and " offers " .. plainMoney(b.price) .. (b.unit == "each" and " each" or b.unit == "stack" and " per stack" or "") or " is buying")
+    if count > 1 then text = text .. ("\nand %d more for your bags"):format(count - 1) end
+    local token = present(C_Item.GetItemIconByID(b.match.itemID), text, "Whisper", "Close",
+        function() ns.Whisper(ns.bounties[b.key] or b) end, function() end, true)
+    C_Timer.After(12, function() if popup.token == token then popup:Hide() end end)
+end
+
+-- Asked once, the first time the add-on runs: nothing is sent without a yes.
+function ns.AskAuto()
+    present("Interface\\Icons\\INV_Misc_Coin_01",
+        "Whisper buyers for you automatically? Messages go out under your name.",
+        "Yes, do it", "No thanks",
+        function() popup.asking = nil MarketplaceDB.auto = true ns.Say("Automatic mode is on.") ns.Refresh() end,
+        function() popup.asking = nil MarketplaceDB.auto = false ns.Say("Automatic mode is off. Turn it on with /market auto.") ns.Refresh() end,
+        false)
+    popup.asking = true
+end

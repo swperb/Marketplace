@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Marketplace
+## Notes: Finds buyers for what is in your bags, whispers them and tracks your gold. Buyers need no add-on.
+## Author: Marketplace contributors
+## Version: 0.3.0
+## OptionalDeps: Auctionator
+## SavedVariables: MarketplaceDB
+
+Parser.lua
+Core.lua
+Ledger.lua
+Auto.lua
+UI.lua
