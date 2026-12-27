@@ -44,12 +44,12 @@ local function makeMovable(frame, dbKey)
     frame:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
         local point, _, relPoint, x, y = self:GetPoint()
-        MarketplaceDB[dbKey] = { point, relPoint, x, y }
+        WamazonDB[dbKey] = { point, relPoint, x, y }
     end)
 end
 
 local function restore(frame, dbKey, point, x, y)
-    local p = MarketplaceDB[dbKey]
+    local p = WamazonDB[dbKey]
     frame:ClearAllPoints()
     if p then
         frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
@@ -117,7 +117,7 @@ local function createCard(index)
             GameTooltip:SetHyperlink(link)
             GameTooltip:AddLine(" ")
         else
-            GameTooltip:SetText("Marketplace")
+            GameTooltip:SetText("Wamazon")
         end
         GameTooltip:AddLine(ns.ShortName(b.buyer) .. " wrote:", 1, 0.82, 0)
         GameTooltip:AddLine(b.text, 1, 1, 1, true)
@@ -177,7 +177,7 @@ end
 local createSettings  -- defined further down
 
 local function createBoard()
-    board = CreateFrame("Frame", "MarketplaceBoardFrame", UIParent, "BackdropTemplate")
+    board = CreateFrame("Frame", "WamazonBoardFrame", UIParent, "BackdropTemplate")
     board:Hide()
     board:SetSize(30 + COLS * CARD_W + (COLS - 1) * GAP, 134 + ROWS * CARD_H + (ROWS - 1) * GAP)
     board:SetFrameStrata("HIGH")
@@ -185,11 +185,11 @@ local function createBoard()
     paint(board, { 0.20, 0.12, 0.06, 0.97 }, { 0.10, 0.06, 0.03 })
     makeMovable(board, "boardPos")
     restore(board, "boardPos", "CENTER", 0, 0)
-    tinsert(UISpecialFrames, "MarketplaceBoardFrame")  -- Escape closes it
+    tinsert(UISpecialFrames, "WamazonBoardFrame")  -- Escape closes it
 
     local title = board:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
     title:SetPoint("TOPLEFT", 16, -14)
-    title:SetText("Marketplace")
+    title:SetText("Wamazon")
 
     CreateFrame("Button", nil, board, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -4, -4)
 
@@ -287,12 +287,12 @@ function createSettings()
         return button
     end
     s.auto = row(-104, ns.ToggleAuto)
-    s.popups = row(-136, function() MarketplaceDB.popups = not MarketplaceDB.popups end)
-    s.sound = row(-168, function() MarketplaceDB.sound = not MarketplaceDB.sound end)
+    s.popups = row(-136, function() WamazonDB.popups = not WamazonDB.popups end)
+    s.sound = row(-168, function() WamazonDB.sound = not WamazonDB.sound end)
     s.minimum = row(-200, function()
         local nextIndex = 1
-        for i, value in ipairs(MINIMUMS) do if value == MarketplaceDB.minimum then nextIndex = i % #MINIMUMS + 1 end end
-        MarketplaceDB.minimum = MINIMUMS[nextIndex]
+        for i, value in ipairs(MINIMUMS) do if value == WamazonDB.minimum then nextIndex = i % #MINIMUMS + 1 end end
+        WamazonDB.minimum = MINIMUMS[nextIndex]
     end)
     s.keepTitle = board:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     s.keepTitle:SetPoint("TOPLEFT", 280, -104)
@@ -309,7 +309,7 @@ local function showSettings(shown)
     local s = board.settings
     for _, button in ipairs(s.toggles) do button:SetShown(shown) end
     local kept = {}
-    for id, name in pairs(MarketplaceDB.keep) do kept[#kept + 1] = { id, name } end
+    for id, name in pairs(WamazonDB.keep) do kept[#kept + 1] = { id, name } end
     table.sort(kept, function(a, b) return a[2] < b[2] end)
     for i, button in ipairs(s.keep) do
         local k = shown and kept[i]
@@ -322,10 +322,10 @@ local function showSettings(shown)
     if not shown then s.keepTitle:SetText("") return end
     local function onOff(value) return value and "ON" or "OFF" end
     board.summary:SetText("Kept items are never offered to anyone. Use the Keep button on a poster to add one.")
-    s.auto:SetText("Automatic whispers and trades: " .. onOff(MarketplaceDB.auto))
-    s.popups:SetText("Pop-up posters: " .. onOff(MarketplaceDB.popups))
-    s.sound:SetText("Coin sound: " .. onOff(MarketplaceDB.sound))
-    s.minimum:SetText("Ignore offers under: " .. (MarketplaceDB.minimum > 0 and plainMoney(MarketplaceDB.minimum) or "no limit"))
+    s.auto:SetText("Automatic whispers and trades: " .. onOff(WamazonDB.auto))
+    s.popups:SetText("Pop-up posters: " .. onOff(WamazonDB.popups))
+    s.sound:SetText("Coin sound: " .. onOff(WamazonDB.sound))
+    s.minimum:SetText("Ignore offers under: " .. (WamazonDB.minimum > 0 and plainMoney(WamazonDB.minimum) or "no limit"))
     s.keepTitle:SetText(#kept == 0 and "Items you keep: none"
         or #kept > KEEP_ROWS and ("Items you keep (first %d of %d)"):format(KEEP_ROWS, #kept) or "Items you keep")
 end
@@ -352,7 +352,7 @@ local function showEarnings(shown)
         return
     end
     local r = ns.EarningsReport()
-    board.summary:SetText("Your sales through Marketplace, by trade and COD mail.")
+    board.summary:SetText("Your sales through Wamazon, by trade and COD mail.")
     board.earn[1]:SetText(("|cffffd700%s|r\nEarned: %s in %d sales\nToday: %s\n%s"):format(
         r.rank, ns.Money(r.total), r.sales, ns.Money(r.today),
         r.nextRank and (ns.Money(r.need) .. " to go until " .. r.nextRank) or "Top rank reached!"))
@@ -371,7 +371,7 @@ function ns.Refresh()
     if badge then badge.count:SetText(open > 0 and open or "") end
     if not board or not board:IsShown() then return end
 
-    board.auto:SetText(MarketplaceDB.auto and "Automatic: ON" or "Automatic: OFF")
+    board.auto:SetText(WamazonDB.auto and "Automatic: ON" or "Automatic: OFF")
     for name, button in pairs(board.tabs) do button:SetEnabled(name ~= tab) end
     showFarm(tab == "farm")
     showEarnings(tab == "earnings")
@@ -421,7 +421,7 @@ function ns.Toggle()
 end
 
 function ns.CreateButton()
-    badge = CreateFrame("Button", "MarketplaceOpenButton", UIParent, "BackdropTemplate")
+    badge = CreateFrame("Button", "WamazonOpenButton", UIParent, "BackdropTemplate")
     badge:SetSize(36, 36)
     paint(badge, { 0.87, 0.77, 0.56 }, { 0.36, 0.22, 0.10 })
     makeMovable(badge, "buttonPos")
@@ -437,7 +437,7 @@ function ns.CreateButton()
     badge:SetScript("OnClick", function() ns.Toggle() end)
     badge:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText("Marketplace")
+        GameTooltip:SetText("Wamazon")
         GameTooltip:AddLine("Click to open the board. Drag to move.", 1, 1, 1)
         GameTooltip:Show()
     end)
@@ -508,8 +508,8 @@ function ns.AskAuto()
     present("Interface\\Icons\\INV_Misc_Coin_01",
         "Whisper buyers for you automatically? Messages go out under your name.",
         "Yes, do it", "No thanks",
-        function() popup.asking = nil MarketplaceDB.auto = true ns.Say("Automatic mode is on.") ns.Refresh() end,
-        function() popup.asking = nil MarketplaceDB.auto = false ns.Say("Automatic mode is off. Turn it on with /market auto.") ns.Refresh() end,
+        function() popup.asking = nil WamazonDB.auto = true ns.Say("Automatic mode is on.") ns.Refresh() end,
+        function() popup.asking = nil WamazonDB.auto = false ns.Say("Automatic mode is off. Turn it on with /wamazon auto.") ns.Refresh() end,
         false)
     popup.asking = true
 end

@@ -1,4 +1,4 @@
-# Marketplace
+# Wamazon
 
 A World of Warcraft: Forever add-on that finds buyers for what is already in your bags.
 Buyers do not need the add-on: it reads ordinary "WTB" chat messages and answers with ordinary whispers.
@@ -18,11 +18,11 @@ You always press Trade and Send yourself.
 
 ## Install
 
-Download `Marketplace-0.3.0.zip` from [Releases](https://github.com/swperb/Marketplace/releases/latest), unzip it into `World of Warcraft\_forever_\Interface\AddOns`, and restart the game.
+Download `Wamazon-0.3.1.zip` from [Releases](https://github.com/swperb/Wamazon/releases/latest), unzip it into `World of Warcraft\_forever_\Interface\AddOns`, and restart the game.
 
 ## Commands
 
-`/market` opens the board. Also: `/market auto`, `farm`, `earnings`, `settings`, `test`, `sound`, `clear`.
+`/wamazon` opens the board. Also: `/wamazon auto`, `farm`, `earnings`, `settings`, `test`, `sound`, `clear`.
 
 ## Limits
 
@@ -39,7 +39,7 @@ npm test
 
 ## Support
 
-Marketplace is free. If it helps you out, you can [leave a tip on Ko-fi](https://ko-fi.com/swperb).
+Wamazon is free. If it helps you out, you can [leave a tip on Ko-fi](https://ko-fi.com/swperb).
 
 ## License
 

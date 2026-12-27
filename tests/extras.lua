@@ -38,7 +38,7 @@ function UnitLevel() return level end function GetProfessions() return 1,2,nil,n
 Auctionator={API={v1={GetAuctionPriceByItemID=function(_,id) return auction[id] end}}}
 C_Item={GetItemInfo=function(id) if vendor[id] then return "n","l",1,1,1,"","",20,"",1,vendor[id] end end,GetItemMaxStackSizeByID=function() return 20 end,GetItemIconByID=function() return 1 end}
 C_ChatInfo={SendChatMessage=function(t,c,l,p) assert(#t<=255) sent[#sent+1]={t,c,p} end}
-for _,f in ipairs({"Parser","Core","Ledger","Auto","UI"}) do assert(load(SRC[f],f))("Marketplace",ns) end
+for _,f in ipairs({"Parser","Core","Ledger","Auto","UI"}) do assert(load(SRC[f],f))("Wamazon",ns) end
 local core=frames[1]
 local function fire(...) core.scripts.OnEvent(core,...) end
 local pass,fail=0,0
@@ -71,16 +71,17 @@ local function total(t) local n=0 for _,x in pairs(t) do n=n+x.stackCount end re
 local function chat(t,who) fire("CHAT_MSG_CHANNEL",t,who,"","2. Trade","","",2,2,"Trade",0,1,"x") end
 local function said(p) for _,o in ipairs(out) do if o:find(p,1,true) then return true end end return false end
 local function find(who) for _,b in pairs(ns.bounties) do if b.buyer==who then return b end end end
-MarketplaceDB={boardPos={"CENTER","CENTER",0,0}}
+WamazonDB=nil MarketplaceDB={boardPos={"CENTER","CENTER",0,0},earned={total=5000,sales=1,days={},buyers={Old=5000},items={}}}
 vendor[2450]=100 auction[2450]=20000
 bag={stack(2450,20,"Briarthorn"),stack(2450,20,"Briarthorn"),stack(2447,5,"Peacebloom")}
-fire("ADDON_LOADED","Marketplace") fire("PLAYER_ENTERING_WORLD") ns.Show()
+fire("ADDON_LOADED","Wamazon") fire("PLAYER_ENTERING_WORLD") ns.Show()
 now=100
 local function press(text) for i=#frames,1,-1 do local f=frames[i] if f.text==text and f.shown and f.scripts.OnClick then f.scripts.OnClick(f) return true end end return false end
+eq("old earnings kept",WamazonDB.earned.total,5000) eq("old sales kept",WamazonDB.earned.sales,1)
 -- first run: nothing automatic until the player says yes
-eq("undecided",MarketplaceDB.auto,nil)
+eq("undecided",WamazonDB.auto,nil)
 chat("WTB 20x "..A.." 2g each","Bob") ns.AutoTick() eq("silent before yes",#sent,0)
-runTimers() eq("question stays up",press("Yes, do it"),true) eq("yes",MarketplaceDB.auto,true)
+runTimers() eq("question stays up",press("Yes, do it"),true) eq("yes",WamazonDB.auto,true)
 ns.AutoTick() eq("sends after yes",#sent,1)
 -- keep list
 chat("WTB 10x "..A.." 3g each","Cat") eq("matched",find("Cat").match~=nil,true)
@@ -89,7 +90,7 @@ chat("WTB briarthorn","Dot") eq("kept by name",find("Dot").match,nil)
 partner="Bob" fire("TRADE_SHOW") drain() eq("kept stays out of trade",next(tradeItems),nil) fire("TRADE_CLOSED")
 ns.Show("settings") eq("listed",press("Stop keeping Briarthorn"),true) eq("back",find("Cat").match~=nil,true)
 -- minimum offer
-runTimers() eq("min button",press("Ignore offers under: no limit"),true) eq("min",MarketplaceDB.minimum,5000)
+runTimers() eq("min button",press("Ignore offers under: no limit"),true) eq("min",WamazonDB.minimum,5000)
 vendor[2447]=1 chat("WTB 5x "..B.." 5s each","Tim") eq("too small",ns.TooSmall(find("Tim")),true) eq("no alert",find("Tim").alerted,nil)
 now=300 chat("WTB 5x "..B.." 5s each","Tim") for _,w in ipairs{"Cat","Dot","Bob"} do find(w).hidden=true end ns.AutoTick() eq("no whisper",#sent,1)
 -- popup poster

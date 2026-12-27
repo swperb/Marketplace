@@ -38,8 +38,8 @@ function UnitLevel() return level end function GetProfessions() return 1,2,nil,n
 Auctionator={API={v1={GetAuctionPriceByItemID=function(_,id) return auction[id] end}}}
 C_Item={GetItemInfo=function(id) if vendor[id] then return "n","l",1,1,1,"","",20,"",1,vendor[id] end end,GetItemMaxStackSizeByID=function() return 20 end,GetItemIconByID=function() return 1 end}
 C_ChatInfo={SendChatMessage=function(t,c,l,p) assert(#t<=255) sent[#sent+1]={t,c,p} end}
-for _,f in ipairs({"Parser","Core","Ledger","Auto","UI"}) do assert(load(SRC[f],f))("Marketplace",ns) end
-MarketplaceDB={auto=true,popups=false}
+for _,f in ipairs({"Parser","Core","Ledger","Auto","UI"}) do assert(load(SRC[f],f))("Wamazon",ns) end
+WamazonDB={auto=true,popups=false}
 local core=frames[1]
 local function fire(...) core.scripts.OnEvent(core,...) end
 local pass,fail=0,0
@@ -77,7 +77,7 @@ for _,c in ipairs{
 bag={{itemID=2450,itemName="Briarthorn",hyperlink=A,stackCount=20},{itemID=2450,itemName="Briarthorn",hyperlink=A,stackCount=10},
  {itemID=9,itemName="Bound Thing",hyperlink=L(9,"Bound Thing"),stackCount=1,isBound=true},
  {itemID=2589,itemName="Linen Cloth",hyperlink=L(2589,"Linen Cloth"),stackCount=7}}
-fire("ADDON_LOADED","Other") fire("ADDON_LOADED","Marketplace") fire("PLAYER_ENTERING_WORLD")
+fire("ADDON_LOADED","Other") fire("ADDON_LOADED","Wamazon") fire("PLAYER_ENTERING_WORLD")
 local function chat(t,who,guid) fire("CHAT_MSG_CHANNEL",t,who,"","2. Trade","","",2,2,"Trade",0,1,guid or "x") end
 out={} ns.Toggle()
 chat("WTB 20x "..A.." 2g each","Bob-Realm") chat("WTB 20x "..A.." 2g each","Bob-Realm")
@@ -107,7 +107,7 @@ for _,f in ipairs(frames) do if f.text=="Show all requests" then f.scripts.OnCli
 for _,f in ipairs(frames) do if f.scripts.OnEnter and (f.bounty or not f.shown==false) then if f.bounty or f.count then f.scripts.OnEnter(f) end end end
 now=now+1000 tick() eq("expired",#ns.List(false),0)
 bag={{itemID=2450,itemName="Briarthorn",hyperlink=A,stackCount=20}} fire("BAG_UPDATE_DELAYED")
-SlashCmdList.MARKETPLACE("test") eq("demo",#ns.List(false),2) local n=#sent ns.Whisper(ns.List(true)[1]) eq("demo never sends",#sent,n)
-for _,c in ipairs{"","sound","clear","huh"} do SlashCmdList.MARKETPLACE(c) end
+SlashCmdList.WAMAZON("test") eq("demo",#ns.List(false),2) local n=#sent ns.Whisper(ns.List(true)[1]) eq("demo never sends",#sent,n)
+for _,c in ipairs{"","sound","clear","huh"} do SlashCmdList.WAMAZON(c) end
 LOG(pass.." passed, "..fail.." failed")
 FAILED=fail

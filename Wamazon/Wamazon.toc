@@ -1,10 +1,10 @@
 ## Interface: 16001
-## Title: Marketplace
+## Title: Wamazon
 ## Notes: Finds buyers for what is in your bags, whispers them and tracks your gold. Buyers need no add-on.
-## Author: Marketplace contributors
-## Version: 0.3.0
-## OptionalDeps: Auctionator
-## SavedVariables: MarketplaceDB
+## Author: Wamazon contributors
+## Version: 0.3.1
+## OptionalDeps: Auctionator, Marketplace
+## SavedVariables: WamazonDB
 
 Parser.lua
 Core.lua

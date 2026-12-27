@@ -26,7 +26,7 @@ local function worthAsking(b, now)
 end
 
 function ns.AutoTick()
-    if not MarketplaceDB.auto then return end
+    if not WamazonDB.auto then return end
     local now = GetTime()
     -- Nothing is sent while you are away, fighting or in an instance.
     if now - lastAuto < AUTO_GAP or UnitIsAFK("player") or InCombatLockdown() or ns.ChatBlocked() then return end
@@ -65,7 +65,7 @@ function ns.OnWhisper(text, sender)
         if b.buyer == sender and b.asked and not b.replied and not b.paidAt then
             b.replied = true
             ns.Say(ns.ShortName(sender) .. " replied about " .. b.name .. ". Open a trade and the items go in by themselves.")
-            if MarketplaceDB.sound then PlaySound(SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND or 120) end
+            if WamazonDB.sound then PlaySound(SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND or 120) end
         end
     end
 end
@@ -182,7 +182,7 @@ function ns.OnTradeShow()
             if ns.CanFill(b) then jobs[#jobs + 1] = jobFor(b) end
         end
     end
-    if #trade.bounties == 0 or not MarketplaceDB.auto then return end
+    if #trade.bounties == 0 or not WamazonDB.auto then return end
     if #jobs == 0 then
         ns.Say("No clear price from " .. partner .. ", so please add the items yourself.")
         return
@@ -278,7 +278,7 @@ function ns.OnMailSent()
     if not mail then return end
     local b = ns.bounties[mail.bounty.key] or mail.bounty
     b.mailed = true
-    table.insert(MarketplaceDB.cod, { buyer = ns.ShortName(b.buyer), copper = mail.cod, item = b.name, time = time() })
+    table.insert(WamazonDB.cod, { buyer = ns.ShortName(b.buyer), copper = mail.cod, item = b.name, time = time() })
     mail = nil
     ns.Refresh()
 end
@@ -291,9 +291,9 @@ end
 local function onTakeMoney(index)
     local _, _, sender, _, money = GetInboxHeaderInfo(index)
     if not sender or ns.IsSecret(sender) or not money or money <= 0 then return end
-    for i, c in ipairs(MarketplaceDB.cod) do
+    for i, c in ipairs(WamazonDB.cod) do
         if c.buyer == ns.ShortName(sender) and c.copper == money then
-            table.remove(MarketplaceDB.cod, i)
+            table.remove(WamazonDB.cod, i)
             for _, b in pairs(ns.bounties) do
                 if ns.ShortName(b.buyer) == c.buyer and b.mailed and b.name == c.item then b.paidAt = GetTime() end
             end
@@ -320,8 +320,8 @@ end
 
 function ns.InitAuto()
     -- Forget COD letters older than the game keeps them.
-    for i = #MarketplaceDB.cod, 1, -1 do
-        if time() - MarketplaceDB.cod[i].time > 31 * 86400 then table.remove(MarketplaceDB.cod, i) end
+    for i = #WamazonDB.cod, 1, -1 do
+        if time() - WamazonDB.cod[i].time > 31 * 86400 then table.remove(WamazonDB.cod, i) end
     end
     hooksecurefunc("TakeInboxMoney", onTakeMoney)
     hooksecurefunc("AutoLootMailItem", onTakeMoney)

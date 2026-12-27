@@ -38,7 +38,7 @@ function UnitLevel() return level end function GetProfessions() return 1,2,nil,n
 Auctionator={API={v1={GetAuctionPriceByItemID=function(_,id) return auction[id] end}}}
 C_Item={GetItemInfo=function(id) if vendor[id] then return "n","l",1,1,1,"","",20,"",1,vendor[id] end end,GetItemMaxStackSizeByID=function() return 20 end,GetItemIconByID=function() return 1 end}
 C_ChatInfo={SendChatMessage=function(t,c,l,p) assert(#t<=255) sent[#sent+1]={t,c,p} end}
-for _,f in ipairs({"Parser","Core","Ledger","Auto","UI"}) do assert(load(SRC[f],f))("Marketplace",ns) end
+for _,f in ipairs({"Parser","Core","Ledger","Auto","UI"}) do assert(load(SRC[f],f))("Wamazon",ns) end
 local core=frames[1]
 local function fire(...) core.scripts.OnEvent(core,...) end
 local pass,fail=0,0
@@ -71,11 +71,11 @@ local function total(t) local n=0 for _,x in pairs(t) do n=n+x.stackCount end re
 local function chat(t,who) fire("CHAT_MSG_CHANNEL",t,who,"","2. Trade","","",2,2,"Trade",0,1,"x") end
 local function said(p) for _,o in ipairs(out) do if o:find(p,1,true) then return true end end return false end
 local function find(who) for _,b in pairs(ns.bounties) do if b.buyer==who then return b end end end
-MarketplaceDB={boardPos={"CENTER","CENTER",0,0},popups=false,auto=true}
+WamazonDB={boardPos={"CENTER","CENTER",0,0},popups=false,auto=true}
 vendor[2450]=100 auction[2450]=20000
 bag={stack(2450,20,"Briarthorn"),stack(2450,20,"Briarthorn"),stack(2447,5,"Peacebloom")}
-fire("ADDON_LOADED","Marketplace") fire("PLAYER_ENTERING_WORLD") ns.Show()
-eq("auto on",MarketplaceDB.auto,true) eq("announced",said("Automatic mode is on"),true)
+fire("ADDON_LOADED","Wamazon") fire("PLAYER_ENTERING_WORLD") ns.Show()
+eq("auto on",WamazonDB.auto,true) eq("announced",said("Automatic mode is on"),true)
 now=100
 -- low offers are never auto-whispered
 chat("WTB 20x "..A.." 50s each","Low") eq("low",find("Low").verdict,"low") ns.AutoTick() eq("low not whispered",#sent,0)
@@ -96,29 +96,29 @@ money=10000 fire("TRADE_ACCEPT_UPDATE",0,1) eq("underpaid warning",said("Careful
 money=500000 fire("TRADE_ACCEPT_UPDATE",1,0) fire("TRADE_ACCEPT_UPDATE",0,1)
 chat("WTB 25x "..A.." 2g each","Bob")  -- repeats mid-trade
 fire("TRADE_CLOSED") fire("UI_INFO_MESSAGE",1,"Trade complete.")
-eq("paid",find("Bob").paidAt~=nil,true) eq("earned",MarketplaceDB.earned.total,500000) eq("rank",(ns.Rank(500000)),"Street Peddler") eq("rank up",said("Rank up"),true)
-fire("UI_INFO_MESSAGE",1,"Trade complete.") eq("no double",MarketplaceDB.earned.total,500000)
+eq("paid",find("Bob").paidAt~=nil,true) eq("earned",WamazonDB.earned.total,500000) eq("rank",(ns.Rank(500000)),"Street Peddler") eq("rank up",said("Rank up"),true)
+fire("UI_INFO_MESSAGE",1,"Trade complete.") eq("no double",WamazonDB.earned.total,500000)
 bag={stack(2450,15,"Briarthorn"),stack(2447,5,"Peacebloom")} fire("BAG_UPDATE_DELAYED")
 -- cancelled trade earns nothing; unclear price fills nothing
 tradeItems={} chat("WTB "..A.." 3g","Una") ns.Whisper(find("Una")) partner="Una" fire("TRADE_SHOW") drain() eq("unclear price",next(tradeItems),nil)
-money=30000 fire("TRADE_ACCEPT_UPDATE",0,1) fire("TRADE_CLOSED") eq("cancel",MarketplaceDB.earned.total,500000)
+money=30000 fire("TRADE_ACCEPT_UPDATE",0,1) fire("TRADE_CLOSED") eq("cancel",WamazonDB.earned.total,500000)
 -- closing the trade while items are going in
 chat("WTB 15x "..A.." 2g each","Kim") ns.Whisper(find("Kim")) partner="Kim" fire("TRADE_SHOW") fire("TRADE_CLOSED") drain() ClearCursor() tradeItems={} for _,s in pairs(bag) do s.isLocked=false end
 -- COD
 ns.FillMail(find("Kim")) eq("needs mailbox",#letter,0) MailFrame.shown=true fire("MAIL_SHOW") drain()
 moneyWorks=false ns.FillMail(find("Kim")) drain() eq("no free mail",SendMailNameEditBox.text,"") letter={} for _,s in pairs(bag) do s.isLocked=false end moneyWorks=true
 ns.FillMail(find("Kim")) drain() eq("letter",total(letter),15) eq("cod",SendMailMoney.c,300000) eq("tab",mailtab,2) eq("name",SendMailNameEditBox.text,"Kim")
-fire("MAIL_SEND_SUCCESS") eq("cod kept",#MarketplaceDB.cod,1)
+fire("MAIL_SEND_SUCCESS") eq("cod kept",#WamazonDB.cod,1)
 function GetInboxHeaderInfo() return 1,1,"Kim","COD Payment",hdr end
-hdr=5 hooks.TakeInboxMoney(1) eq("other money ignored",#MarketplaceDB.cod,1) hdr=300000 hooks.TakeInboxMoney(1) hooks.AutoLootMailItem(1)
-eq("cod paid",MarketplaceDB.earned.total,800000) eq("cod done",#MarketplaceDB.cod,0)
+hdr=5 hooks.TakeInboxMoney(1) eq("other money ignored",#WamazonDB.cod,1) hdr=300000 hooks.TakeInboxMoney(1) hooks.AutoLootMailItem(1)
+eq("cod paid",WamazonDB.earned.total,800000) eq("cod done",#WamazonDB.cod,0)
 -- vendor saver, tooltip, tabs
 bag={stack(2450,15,"Briarthorn")} fire("BAG_UPDATE_DELAYED") chat("WTB "..A.." 2g each","Vic") out={} fire("MERCHANT_SHOW") eq("vendor saver",said("Do not vendor"),true)
-tipHook(GameTooltip,{id=2450}) tipHook(GameTooltip,{id=secret}) tipHook(GameTooltip,{}) eq("demand",MarketplaceDB.demand[2450].count>=5,true)
+tipHook(GameTooltip,{id=2450}) tipHook(GameTooltip,{id=secret}) tipHook(GameTooltip,{}) eq("demand",WamazonDB.demand[2450].count>=5,true)
 profs={{182,300},{186,130}} local f=ns.FarmList() eq("farm top",f[1].name,"Briarthorn") eq("farm source",f[1].source,"auction")
 for _,x in ipairs(f) do assert(x.name~="Mithril Ore" and x.name~="Light Leather",x.name) end
 level,profs=8,{} f=ns.FarmList() eq("low level",#f,1)
-for _,c in ipairs{"farm","earnings","settings","auto","","","clear","test"} do SlashCmdList.MARKETPLACE(c) end eq("auto off",MarketplaceDB.auto,false)
+for _,c in ipairs{"farm","earnings","settings","auto","","","clear","test"} do SlashCmdList.WAMAZON(c) end eq("auto off",WamazonDB.auto,false)
 now=5000 local n=#sent chat("WTB 5x "..A.." 9g each","Zed") ns.AutoTick() eq("off means off",#sent,n)
 LOG(pass.." passed, "..fail.." failed")
 FAILED=fail

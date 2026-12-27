@@ -12,7 +12,7 @@ local alertQueue = {}
 local whispered = {}         -- buyer -> time
 
 local function say(msg)
-    print("|cffd9a441Marketplace|r " .. msg)
+    print("|cffd9a441Wamazon|r " .. msg)
 end
 ns.Say = say
 
@@ -75,12 +75,12 @@ end
 -- Finds the bag item a bounty asks for. Returns the item and "exact" or "maybe".
 local function findInBags(bounty)
     if bounty.itemID then
-        local item = not MarketplaceDB.keep[bounty.itemID] and ns.bags[bounty.itemID] or nil
+        local item = not WamazonDB.keep[bounty.itemID] and ns.bags[bounty.itemID] or nil
         return item, item and "exact"
     end
     local best, bestKind
     for _, item in pairs(ns.bags) do
-        local kind = not MarketplaceDB.keep[item.itemID] and Parser.MatchWords(bounty.words, item.words)
+        local kind = not WamazonDB.keep[item.itemID] and Parser.MatchWords(bounty.words, item.words)
         if kind == "exact" then return item, kind end
         if kind and (not best or #item.words > #best.words) then best, bestKind = item, kind end
     end
@@ -129,14 +129,14 @@ local function flushAlerts()
     end
     alertQueue = {}
     if count == 0 then return end
-    if MarketplaceDB.sound then PlaySound(SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND or 120) end
-    if MarketplaceDB.popups then return ns.ShowPopup(last, count) end
+    if WamazonDB.sound then PlaySound(SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND or 120) end
+    if WamazonDB.popups then return ns.ShowPopup(last, count) end
     local worth = total > 0 and (" Offers add up to about " .. ns.Money(total) .. ".") or ""
     if count == 1 then
-        say(("%s wants %s, and you have %d.%s Type /market to see it."):format(
+        say(("%s wants %s, and you have %d.%s Type /wamazon to see it."):format(
             ns.ShortName(last.buyer), last.match.link or last.match.name, last.match.count, worth))
     else
-        say(("You are carrying items for %d bounties.%s Type /market to see them."):format(count, worth))
+        say(("You are carrying items for %d bounties.%s Type /wamazon to see them."):format(count, worth))
     end
 end
 
@@ -147,7 +147,7 @@ end
 
 -- True when the offer is known and under the minimum you set.
 function ns.TooSmall(bounty)
-    return bounty.payout ~= nil and bounty.payout < MarketplaceDB.minimum
+    return bounty.payout ~= nil and bounty.payout < WamazonDB.minimum
 end
 
 local function rematch(key, bounty)
@@ -208,13 +208,13 @@ end
 
 -- Kept items are never matched, offered or put into a trade.
 function ns.Keep(itemID, name)
-    MarketplaceDB.keep[itemID] = name
+    WamazonDB.keep[itemID] = name
     say(("Keeping your %s. Undo this in the Settings tab."):format(name))
     rematchAll()
 end
 
 function ns.StopKeeping(itemID)
-    MarketplaceDB.keep[itemID] = nil
+    WamazonDB.keep[itemID] = nil
     rematchAll()
 end
 
@@ -284,8 +284,8 @@ function ns.Whisper(b)
 end
 
 function ns.ToggleAuto()
-    MarketplaceDB.auto = not MarketplaceDB.auto
-    say(MarketplaceDB.auto and "Automatic mode is on. I whisper buyers and fill trades for you."
+    WamazonDB.auto = not WamazonDB.auto
+    say(WamazonDB.auto and "Automatic mode is on. I whisper buyers and fill trades for you."
         or "Automatic mode is off. I only whisper when you click.")
     refreshUI()
 end
@@ -336,22 +336,23 @@ frame:SetScript("OnEvent", function(self, event, ...)
     elseif event == "ADDON_LOADED" then
         if ... ~= ADDON then return end
         self:UnregisterEvent("ADDON_LOADED")
-        MarketplaceDB = MarketplaceDB or {}
-        if MarketplaceDB.sound == nil then MarketplaceDB.sound = true end
-        if MarketplaceDB.popups == nil then MarketplaceDB.popups = true end
-        MarketplaceDB.keep = MarketplaceDB.keep or {}
-        MarketplaceDB.minimum = MarketplaceDB.minimum or 0
+        -- Marketplace is the old name: take over its saved earnings and settings once.
+        WamazonDB = WamazonDB or MarketplaceDB or {}
+        if WamazonDB.sound == nil then WamazonDB.sound = true end
+        if WamazonDB.popups == nil then WamazonDB.popups = true end
+        WamazonDB.keep = WamazonDB.keep or {}
+        WamazonDB.minimum = WamazonDB.minimum or 0
         ns.InitLedger()
         ns.InitAuto()
         ns.CreateButton()
-        if MarketplaceDB.auto then
-            say("Automatic mode is on: I whisper buyers for you. Type /market auto to turn it off.")
+        if WamazonDB.auto then
+            say("Automatic mode is on: I whisper buyers for you. Type /wamazon auto to turn it off.")
         end
         C_Timer.NewTicker(30, function() prune() refreshUI() end)
     elseif event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED" then
         scanBags()
         rematchAll()
-        if event == "PLAYER_ENTERING_WORLD" and MarketplaceDB.auto == nil then ns.AskAuto() end
+        if event == "PLAYER_ENTERING_WORLD" and WamazonDB.auto == nil then ns.AskAuto() end
     else
         local text, sender = ...
         local guid = select(12, ...)
@@ -365,15 +366,15 @@ frame:SetScript("OnEvent", function(self, event, ...)
     end
 end)
 
-SLASH_MARKETPLACE1 = "/market"
-SLASH_MARKETPLACE2 = "/marketplace"
-SlashCmdList.MARKETPLACE = function(input)
+SLASH_WAMAZON1 = "/wamazon"
+SLASH_WAMAZON2 = "/market"  -- the command from when this was called Marketplace
+SlashCmdList.WAMAZON = function(input)
     local cmd = (input or ""):lower():match("%S*")
     if cmd == "test" then
         demo()
     elseif cmd == "sound" then
-        MarketplaceDB.sound = not MarketplaceDB.sound
-        say("Sound is " .. (MarketplaceDB.sound and "on." or "off."))
+        WamazonDB.sound = not WamazonDB.sound
+        say("Sound is " .. (WamazonDB.sound and "on." or "off."))
     elseif cmd == "auto" then
         ns.ToggleAuto()
     elseif cmd == "farm" or cmd == "earnings" or cmd == "settings" then
@@ -385,6 +386,6 @@ SlashCmdList.MARKETPLACE = function(input)
     elseif cmd == "" then
         ns.Toggle()
     else
-        say("/market opens the board. Also: /market auto, farm, earnings, settings, test, sound, clear")
+        say("/wamazon opens the board. Also: /wamazon auto, farm, earnings, settings, test, sound, clear")
     end
 end

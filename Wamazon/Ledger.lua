@@ -15,7 +15,7 @@ end
 function ns.AuctionPrice(itemID)
     local api = Auctionator and Auctionator.API and Auctionator.API.v1
     if not api or not api.GetAuctionPriceByItemID then return nil end
-    local ok, price = pcall(api.GetAuctionPriceByItemID, "Marketplace", itemID)
+    local ok, price = pcall(api.GetAuctionPriceByItemID, "Wamazon", itemID)
     return ok and price or nil
 end
 
@@ -32,7 +32,7 @@ end
 -- Demand --------------------------------------------------------------------
 
 function ns.RecordDemand(itemID, name, each)
-    local all = MarketplaceDB.demand
+    local all = WamazonDB.demand
     local d = all[itemID]
     if not d or time() - d.last > DEMAND_DAYS * 86400 then
         d = { count = 0 }
@@ -44,15 +44,15 @@ end
 
 local function pruneDemand()
     local list = {}
-    for id, d in pairs(MarketplaceDB.demand) do
+    for id, d in pairs(WamazonDB.demand) do
         if time() - d.last > DEMAND_DAYS * 86400 then
-            MarketplaceDB.demand[id] = nil
+            WamazonDB.demand[id] = nil
         else
             list[#list + 1] = id
         end
     end
-    table.sort(list, function(a, b) return MarketplaceDB.demand[a].last > MarketplaceDB.demand[b].last end)
-    for i = MAX_DEMAND + 1, #list do MarketplaceDB.demand[list[i]] = nil end
+    table.sort(list, function(a, b) return WamazonDB.demand[a].last > WamazonDB.demand[b].last end)
+    for i = MAX_DEMAND + 1, #list do WamazonDB.demand[list[i]] = nil end
 end
 
 -- Live requests for an item: how many buyers, and the best price for one.
@@ -70,16 +70,16 @@ end
 
 local function addTooltipLines(tooltip, data)
     local id = data and data.id
-    if not id or ns.IsSecret(id) or not MarketplaceDB or not MarketplaceDB.demand then return end
+    if not id or ns.IsSecret(id) or not WamazonDB or not WamazonDB.demand then return end
     local buyers, best = ns.LiveDemand(id)
     if buyers > 0 then
-        tooltip:AddLine(("Marketplace: %d buying now%s"):format(buyers,
+        tooltip:AddLine(("Wamazon: %d buying now%s"):format(buyers,
             best and (", up to " .. ns.Money(best) .. " each") or ""), 0.85, 0.64, 0.25)
         return
     end
-    local d = MarketplaceDB.demand[id]
+    local d = WamazonDB.demand[id]
     if d and time() - d.last <= DEMAND_DAYS * 86400 then
-        tooltip:AddLine(("Marketplace: asked for %dx recently%s"):format(d.count,
+        tooltip:AddLine(("Wamazon: asked for %dx recently%s"):format(d.count,
             d.each and (", last offer " .. ns.Money(d.each) .. " each") or ""), 0.85, 0.64, 0.25)
     end
 end
@@ -107,7 +107,7 @@ end
 local function today() return date("%Y-%m-%d") end
 
 function ns.RecordSale(copper, buyer, items)
-    local e = MarketplaceDB.earned
+    local e = WamazonDB.earned
     local before = ns.Rank(e.total)
     e.total, e.sales = e.total + copper, e.sales + 1
     e.days[today()] = (e.days[today()] or 0) + copper
@@ -116,7 +116,7 @@ function ns.RecordSale(copper, buyer, items)
     ns.Say(("PAID! %s from %s. Total earned: %s."):format(ns.Money(copper), buyer, ns.Money(e.total)))
     local after = ns.Rank(e.total)
     if after ~= before then ns.Say("Rank up! You are now a |cffffd700" .. after .. "|r.") end
-    if MarketplaceDB.sound then PlaySound(SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND or 120) end
+    if WamazonDB.sound then PlaySound(SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND or 120) end
 end
 
 -- Tells your guild about your rank. Only runs from the Share button.
@@ -126,8 +126,8 @@ function ns.Share()
     if ns.ChatBlocked() then return ns.Say("The game blocks add-on messages in here.") end
     if GetTime() - lastShare < 60 then return ns.Say("You just shared. Give it a minute.") end
     lastShare = GetTime()
-    local e = MarketplaceDB.earned
-    C_ChatInfo.SendChatMessage(("My Marketplace rank is %s: %s earned in %d sales."):format(
+    local e = WamazonDB.earned
+    C_ChatInfo.SendChatMessage(("My Wamazon rank is %s: %s earned in %d sales."):format(
         ns.Rank(e.total), ns.PlainMoney(e.total), e.sales), "GUILD")
 end
 
@@ -143,7 +143,7 @@ local function top(tbl, n)
 end
 
 function ns.EarningsReport()
-    local e = MarketplaceDB.earned
+    local e = WamazonDB.earned
     local rank, nextRank, need = ns.Rank(e.total)
     return {
         rank = rank, nextRank = nextRank, need = need,
@@ -225,7 +225,7 @@ function ns.FarmList()
     local function add(farm)
         local id = farm[1]
         local buyers, live = ns.LiveDemand(id)
-        local seen = MarketplaceDB.demand[id]
+        local seen = WamazonDB.demand[id]
         local each, source = ns.AuctionPrice(id), "auction"
         if not each and live then each, source = live, "buyer" end
         if not each and seen and seen.each then each, source = seen.each, "last offer" end
@@ -254,7 +254,7 @@ end
 -- Start-up ------------------------------------------------------------------
 
 function ns.InitLedger()
-    local db = MarketplaceDB
+    local db = WamazonDB
     db.demand = db.demand or {}
     db.cod = db.cod or {}
     db.earned = db.earned or { total = 0, sales = 0, days = {}, buyers = {}, items = {} }

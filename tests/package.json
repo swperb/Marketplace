@@ -1,8 +1,8 @@
 {
   "private": true,
-  "description": "Runs Marketplace in a simulated game client",
+  "description": "Runs Wamazon in a simulated game client",
   "scripts": {
-    "test": "node run.js ../Marketplace board.lua && node run.js ../Marketplace sales.lua && node run.js ../Marketplace extras.lua"
+    "test": "node run.js ../Wamazon board.lua && node run.js ../Wamazon sales.lua && node run.js ../Wamazon extras.lua"
   },
   "dependencies": { "fengari": "^0.1.4" }
 }
