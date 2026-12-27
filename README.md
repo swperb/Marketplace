@@ -40,4 +40,4 @@ npm test
 
 ## License
 
-All Rights Reserved. See [LICENSE.txt](Marketplace/LICENSE.txt).
+Open source under the [MIT License](LICENSE).
