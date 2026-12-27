@@ -38,6 +38,10 @@ npm install
 npm test
 ```
 
+## Support
+
+Marketplace is free. If it helps you out, you can [leave a tip on Ko-fi](https://ko-fi.com/swperb).
+
 ## License
 
 Open source under the [MIT License](LICENSE).
