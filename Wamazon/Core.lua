@@ -198,6 +198,7 @@ function ns.AddMessage(text, buyer, demo)
         if not old and not demo and itemID then ns.RecordDemand(itemID, b.name, b.each) end
         prune()
     end
+    ns.AddSales(text, buyer, demo)
     if #found > 0 then refreshUI() end
 end
 
@@ -278,6 +279,19 @@ function ns.ChatBlocked()
     return IsInInstance() or (C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) or false
 end
 
+-- Shared by buyers and sellers. Returns true when the message went out.
+function ns.SendWhisper(msg, name)
+    if ns.OnCooldown(name) then return false end
+    if ns.ChatBlocked() then
+        say("The game blocks add-on whispers in here. Try again once you are outside.")
+        return false
+    end
+    C_ChatInfo.SendChatMessage(msg, "WHISPER", nil, name)
+    whispered[name] = GetTime()
+    C_Timer.After(WHISPER_COOLDOWN + 0.1, refreshUI)
+    return true
+end
+
 -- Called by the poster button, and by the automatic mode in Auto.lua.
 function ns.Whisper(b, automatic)
     if not b.match or ns.OnCooldown(b.buyer) then return end
@@ -285,20 +299,13 @@ function ns.Whisper(b, automatic)
         say("Sample poster, nothing sent. The whisper would be: " .. whisperText(b))
         return
     end
-    if ns.ChatBlocked() then
-        say("The game blocks add-on whispers in here. Try again once you are outside.")
-        return
-    end
     local msg = whisperText(b)
-    if automatic and WamazonDB.plug and not plugged[b.buyer] then
-        msg = addPlug(msg)
-        plugged[b.buyer] = true
-    end
-    C_ChatInfo.SendChatMessage(msg, "WHISPER", nil, b.buyer)
-    whispered[b.buyer] = GetTime()
+    local plug = automatic and WamazonDB.plug and not plugged[b.buyer]
+    if plug then msg = addPlug(msg) end
+    if not ns.SendWhisper(msg, b.buyer) then return end
+    if plug then plugged[b.buyer] = true end
     b.asked = true
     refreshUI()
-    C_Timer.After(WHISPER_COOLDOWN + 0.1, refreshUI)
 end
 
 function ns.ToggleAuto()
@@ -316,6 +323,7 @@ local function demo()
             n = n + 1
             ns.AddMessage(("WTB %dx %s %ds each"):format(math.min(item.count, 20), item.link, n * 25),
                 "Sample" .. ("abc"):sub(n, n), true)
+            ns.AddMessage(("WTS %s %ds each"):format(item.link, n * 30), "Seller" .. ("abc"):sub(n, n), true)
         end
     end
     ns.AddMessage("WTB 2 stacks of moonberry pie 1g per stack", "Sampled", true)
@@ -367,7 +375,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         if WamazonDB.auto then
             say("Automatic mode is on: I whisper buyers for you. Type /wamazon auto to turn it off.")
         end
-        C_Timer.NewTicker(30, function() prune() refreshUI() end)
+        C_Timer.NewTicker(30, function() prune() ns.PruneSales() refreshUI() end)
     elseif event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED" then
         scanBags()
         rematchAll()
@@ -396,15 +404,15 @@ SlashCmdList.WAMAZON = function(input)
         say("Sound is " .. (WamazonDB.sound and "on." or "off."))
     elseif cmd == "auto" then
         ns.ToggleAuto()
-    elseif cmd == "farm" or cmd == "earnings" or cmd == "settings" then
+    elseif cmd == "shop" or cmd == "farm" or cmd == "earnings" or cmd == "settings" then
         ns.Show(cmd)
     elseif cmd == "clear" then
-        ns.bounties = {}
+        ns.bounties, ns.sales = {}, {}
         refreshUI()
-        say("Board cleared.")
+        say("Board and shop cleared.")
     elseif cmd == "" then
         ns.Toggle()
     else
-        say("/wamazon opens the board. Also: /wamazon auto, farm, earnings, settings, test, sound, clear")
+        say("/wamazon opens the board. Also: /wamazon shop, auto, farm, earnings, settings, test, sound, clear")
     end
 end

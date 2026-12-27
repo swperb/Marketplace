@@ -1,4 +1,4 @@
--- Turns a chat line into a list of things somebody wants to buy.
+-- Turns a chat line into a list of things somebody wants to buy or sell.
 -- No game API is used here, so this file can be tested outside the game.
 local _, ns = ...
 local Parser = {}
@@ -24,6 +24,12 @@ local COIN = { g = 10000, gold = 10000, s = 100, silver = 100, c = 1, copper = 1
 -- "20 copper ore" is a quantity, not a price.
 local METAL_NOUN = set("ore ores bar bars rod rods tube tubes modulator bolt bolts")
 local MAX_WORDS = 6
+local SELL = set("wts selling")
+-- "WTS x LF y": y is not for sale.
+local SELL_STOP = set("wtb wtt buying trading lf lfm lfg lfw")
+-- Chatter around a sale, on top of FILLER.
+local SELL_FILLER = set("best bid bids cheap deliver delivery fast few firm free fresh have huge left lot many mats nice obo offers ono only open plenty priced quick still stock tips trade")
+local SELL_SERVICE = set("escort farm farming leveling levelling powerlevel powerleveling quest quests rush service services tanking")
 
 -- "1,000" is a thousand; "1,5" is one and a half.
 local function toNumber(s)
@@ -132,7 +138,17 @@ local function setQty(entry, value, isStacks)
     if isStacks then entry.stacks = value else entry.qty = value end
 end
 
-local function parseSegment(tokens, out)
+-- "[A] [B] [C] 2g each" is one price for all three.
+local function shareEach(entries)
+    for i = #entries - 1, 1, -1 do
+        local e, after = entries[i], entries[i + 1]
+        if not e.price and not e.gap and after.price and after.unit == "each" then
+            e.price, e.unit = after.price, "each"
+        end
+    end
+end
+
+local function parseSegment(tokens, out, selling)
     local hasLink, rush = false, nil
     for _, t in ipairs(tokens) do
         if t.kind == "link" then hasLink = true end
@@ -140,15 +156,16 @@ local function parseSegment(tokens, out)
     end
     if not hasLink then
         for _, t in ipairs(tokens) do
-            if t.kind == "word" and SERVICE[t.value] then return end
+            if t.kind == "word" and (SERVICE[t.value] or selling and SELL_SERVICE[t.value]) then return end
         end
     end
 
     local entries, current = {}, nil
     local pending = {}  -- quantity or price seen before the item it belongs to
+    local priceFirst = false  -- a seller writing "2g [A], 3g [B]"
     local function open(entry)
         entry.qty, entry.stacks = pending.qty, pending.stacks
-        entry.price, entry.unit = pending.price, pending.unit
+        entry.price, entry.unit, entry.bareQty = pending.price, pending.unit, pending.bareQty
         pending = {}
         entries[#entries + 1] = entry
         current = entry
@@ -168,19 +185,25 @@ local function parseSegment(tokens, out)
             if price then
                 local unit
                 unit, i = readUnit(tokens, nextIndex)
-                local target = current or pending
+                if selling and hasLink and not current then priceFirst = true end
+                local target = not priceFirst and current or pending
                 if not target.price then target.price, target.unit = price, unit end
             else
                 local value, isStacks
+                local afterX = wordAt(tokens, i - 1) == "x"  -- "[A] x20 [B]": the 20 is for A
+                local bare = not afterX and wordAt(tokens, i + 1) ~= "x"
                 value, isStacks, i = readQty(tokens, i)
                 local following = tokens[i]
-                local startsNext = following and (following.kind == "link"
+                local startsNext = following and not (afterX and current) and (following.kind == "link"
                     or (not hasLink and current and current.closed
                         and following.kind == "word" and not FILLER[following.value]))
-                setQty((startsNext or not current) and pending or current, value, isStacks)
+                local target = (startsNext or not current) and pending or current
+                setQty(target, value, isStacks)
+                target.bareQty = bare and not startsNext
             end
         else
-            if not hasLink and not FILLER[t.value] then
+            if hasLink and current and t.value ~= "x" and t.value ~= "and" and not STACK[t.value] then current.gap = true end
+            if not hasLink and not FILLER[t.value] and not (selling and SELL_FILLER[t.value]) then
                 if not current or current.closed then open({ words = {} }) end
                 current.words[#current.words + 1] = t.value
             elseif current and current.price and not current.unit then
@@ -191,9 +214,14 @@ local function parseSegment(tokens, out)
         end
     end
 
+    if selling then shareEach(entries) end
     for _, e in ipairs(entries) do
-        e.closed, e.rush = nil, rush
-        if e.words and #e.words <= MAX_WORDS then
+        -- "WTS [Sword] 25": the number could be a price or an amount, so claim neither.
+        if selling and e.bareQty and not e.price then e.qty = nil end
+        e.closed, e.gap, e.bareQty, e.rush = nil, nil, nil, rush
+        if selling and e.words and not e.price then
+            -- Without a link or a price it is usually just talk.
+        elseif e.words and #e.words <= MAX_WORDS then
             e.name = table.concat(e.words, " ")
             out[#out + 1] = e
         elseif e.itemID then
@@ -203,22 +231,35 @@ local function parseSegment(tokens, out)
 end
 
 -- Returns a list of { name, itemID?, link?, words?, qty?, stacks?, price?, unit?, rush? }.
--- price is in copper; unit is "each", "stack" or nil when the buyer did not say.
-function Parser.Parse(text)
+-- price is in copper; unit is "each", "stack" or nil when nobody said.
+local function parse(text, start, stop, selling)
     local out, segment = {}, nil
     for _, t in ipairs(tokenize(text)) do
-        if t.kind == "word" and BUY[t.value] then
-            if segment then parseSegment(segment, out) end
+        if t.kind == "word" and start[t.value] then
+            if segment then parseSegment(segment, out, selling) end
             segment = {}
-        elseif t.kind == "word" and STOP[t.value] then
-            if segment then parseSegment(segment, out) end
+        elseif t.kind == "word" and stop[t.value] then
+            if segment then parseSegment(segment, out, selling) end
             segment = nil
         elseif segment then
             segment[#segment + 1] = t
         end
     end
-    if segment then parseSegment(segment, out) end
+    if segment then parseSegment(segment, out, selling) end
     return out
+end
+
+function Parser.Parse(text)
+    return parse(text, BUY, STOP, false)
+end
+
+-- The same list, for things somebody is selling.
+function Parser.ParseSales(text)
+    local lower = text:lower()
+    -- "Anyone selling [x]?" is a question from a buyer.
+    if lower:find("any%s?one%s+selling") or lower:find("anybody%s+selling") or lower:find("who%S*%s+selling")
+        or lower:find("who%s+is%s+selling") then return {} end
+    return parse(text, SELL, SELL_STOP, true)
 end
 
 -- Splits an item name the same way chat text is split.

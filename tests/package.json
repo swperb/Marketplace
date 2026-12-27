@@ -2,7 +2,7 @@
   "private": true,
   "description": "Runs Wamazon in a simulated game client",
   "scripts": {
-    "test": "node run.js ../Wamazon board.lua && node run.js ../Wamazon sales.lua && node run.js ../Wamazon extras.lua"
+    "test": "node run.js ../Wamazon board.lua && node run.js ../Wamazon sales.lua && node run.js ../Wamazon extras.lua && node run.js ../Wamazon shop.lua"
   },
   "dependencies": { "fengari": "^0.1.4" }
 }

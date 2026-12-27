@@ -1,13 +1,14 @@
 ## Interface: 16001
 ## Title: Wamazon
-## Notes: Finds buyers for what is in your bags, whispers them and tracks your gold. Buyers need no add-on.
+## Notes: Finds buyers for what is in your bags, lists what others sell in chat and tracks your gold. Nobody else needs the add-on.
 ## Author: Wamazon contributors
-## Version: 0.3.2
+## Version: 0.4.0
 ## OptionalDeps: Auctionator, Marketplace
 ## SavedVariables: WamazonDB
 
 Parser.lua
 Core.lua
 Ledger.lua
+Shop.lua
 Auto.lua
 UI.lua

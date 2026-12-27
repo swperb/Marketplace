@@ -38,7 +38,7 @@ function UnitLevel() return level end function GetProfessions() return 1,2,nil,n
 Auctionator={API={v1={GetAuctionPriceByItemID=function(_,id) return auction[id] end}}}
 C_Item={GetItemInfo=function(id) if vendor[id] then return "n","l",1,1,1,"","",20,"",1,vendor[id] end end,GetItemMaxStackSizeByID=function() return 20 end,GetItemIconByID=function() return 1 end}
 C_ChatInfo={SendChatMessage=function(t,c,l,p) assert(#t<=255) sent[#sent+1]={t,c,p} end}
-for _,f in ipairs({"Parser","Core","Ledger","Auto","UI"}) do assert(load(SRC[f],f))("Wamazon",ns) end
+for _,f in ipairs({"Parser","Core","Ledger","Shop","Auto","UI"}) do assert(load(SRC[f],f))("Wamazon",ns) end
 WamazonDB={auto=true,popups=false}
 local core=frames[1]
 local function fire(...) core.scripts.OnEvent(core,...) end
@@ -57,6 +57,7 @@ for _,c in ipairs{
  {"WTB 2 stacks of "..A.." 3g per stack","Briarthorn/2st/30000/stack"},
  {"WTB 20 "..A.." 2g, 10 "..B.." 50s","Briarthorn/20/20000/-; Peacebloom/10/5000/-"},
  {"WTB "..A.." x20, "..B.." x10","Briarthorn/20/-/-; Peacebloom/10/-/-"},
+ {"WTB "..A.." x20 "..B.." x10","Briarthorn/20/-/-; Peacebloom/10/-/-"},
  {"WTS "..A.." 2g","" },
  {"WTS "..A.." 2g WTB "..B.." 1g","Peacebloom/-/10000/-"},
  {"WTB "..B.." 1g WTS "..A.." 2g","Peacebloom/-/10000/-"},

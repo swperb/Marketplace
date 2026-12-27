@@ -11,10 +11,12 @@ local cards = {}
 local page = 1
 local onlyMatches = true
 local tab = "board"
-local TABS = { { "board", "Board" }, { "farm", "Farm" }, { "earnings", "Earnings" }, { "settings", "Settings" } }
+local TABS = { { "board", "Board" }, { "shop", "Shop" }, { "farm", "Farm" }, { "earnings", "Earnings" }, { "settings", "Settings" } }
 local KEEP_ROWS = 10
 local MINIMUMS = { 0, 5000, 10000, 50000, 100000 }
 local FARM_ROWS = 14
+local SHOP_ROWS = 14
+local shopSearch, shopSort = "", "price"
 
 local function paint(frame, bg, border)
     frame:SetBackdrop({
@@ -174,7 +176,7 @@ local function fillCard(card, b)
     card:Show()
 end
 
-local createSettings  -- defined further down
+local createSettings, createShop  -- defined further down
 
 local function createBoard()
     board = CreateFrame("Frame", "WamazonBoardFrame", UIParent, "BackdropTemplate")
@@ -210,8 +212,8 @@ local function createBoard()
     board.tabs = {}
     for i, t in ipairs(TABS) do
         local button = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
-        button:SetSize(92, 24)
-        button:SetPoint("TOPLEFT", 15 + (i - 1) * 94, -44)
+        button:SetSize(74, 24)
+        button:SetPoint("TOPLEFT", 15 + (i - 1) * 76, -44)
         button:SetText(t[2])
         button:SetScript("OnClick", function() ns.Show(t[1]) end)
         board.tabs[t[1]] = button
@@ -271,6 +273,136 @@ local function createBoard()
     board.share:SetText("Share with guild")
     board.share:SetScript("OnClick", function() ns.Share() end)
     createSettings()
+    createShop()
+end
+
+-- Shop tab --------------------------------------------------------------------
+
+function createShop()
+    local shop = { rows = {}, header = {} }
+    board.shop = shop
+    shop.search = CreateFrame("EditBox", nil, board, "SearchBoxTemplate")
+    shop.search:SetSize(160, 24)
+    shop.search:SetPoint("TOPRIGHT", -17, -44)
+    shop.search:SetAutoFocus(false)
+    shop.search:HookScript("OnTextChanged", function(self)
+        local text = self:GetText() or ""
+        if text == shopSearch then return end
+        shopSearch, page = text, 1
+        ns.Refresh()
+    end)
+    shop.sort = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
+    shop.sort:SetSize(140, 22)
+    shop.sort:SetPoint("TOPRIGHT", -15, -71)
+    shop.sort:SetScript("OnClick", function()
+        shopSort = shopSort == "price" and "newest" or "price"
+        page = 1
+        ns.Refresh()
+    end)
+    for i, column in ipairs({ { 44, "Item" }, { 222, "Price" }, { 352, "Seller" } }) do
+        local fs = board:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        fs:SetPoint("TOPLEFT", column[1], -100)
+        fs:SetText(column[2])
+        shop.header[i] = fs
+    end
+    for i = 1, SHOP_ROWS do
+        local row = CreateFrame("Frame", nil, board)
+        row:SetSize(560, 30)
+        row:SetPoint("TOPLEFT", 15, -118 - (i - 1) * 30)
+        row:EnableMouse(true)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(24, 24)
+        row.icon:SetPoint("LEFT")
+        local function cell(x, width)
+            local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            fs:SetPoint("LEFT", x, 0)
+            fs:SetSize(width, 28)
+            fs:SetJustifyH("LEFT")
+            return fs
+        end
+        row.name, row.price, row.seller = cell(29, 172), cell(207, 126), cell(337, 118)
+        row.ask = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        row.ask:SetSize(100, 22)
+        row.ask:SetPoint("RIGHT")
+        row.ask:SetScript("OnClick", function() ns.AskSeller(row.sale) end)
+        row:SetScript("OnEnter", function(self)
+            local s = self.sale
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            if s.link then
+                GameTooltip:SetHyperlink(s.link)
+                GameTooltip:AddLine(" ")
+            else
+                GameTooltip:SetText(s.name)
+            end
+            GameTooltip:AddLine(ns.ShortName(s.seller) .. " wrote:", 1, 0.82, 0)
+            GameTooltip:AddLine(s.text, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        shop.rows[i] = row
+    end
+end
+
+local function salePrice(s)
+    if not s.price then return "Ask for price" end
+    local text = ns.Money(s.price) .. (s.unit == "each" and " each" or s.unit == "stack" and " per stack" or "")
+    local verdict, auction = ns.JudgeSale(s)
+    local note
+    if not s.each then
+        note = "|cff999999for one or a stack?|r"
+    elseif auction then
+        note = (verdict == "good" and "|cff40ff40" or verdict == "high" and "|cffff6060" or "|cff999999")
+            .. "Auction " .. ns.PlainMoney(auction) .. " each|r"
+    elseif s.unit ~= "each" and s.each ~= s.price then
+        note = "|cff999999" .. ns.PlainMoney(s.each) .. " each|r"
+    end
+    return text .. (note and "\n" .. note or "")
+end
+
+local function fillShopRow(row, s)
+    row.sale = s
+    row.icon:SetTexture(s.itemID and C_Item.GetItemIconByID(s.itemID) or "Interface\\Icons\\INV_Misc_QuestionMark")
+    row.name:SetText((s.qty and s.qty .. "x " or s.stacks and s.stacks .. (s.stacks == 1 and " stack: " or " stacks: ") or "") .. s.name)
+    row.price:SetText(salePrice(s))
+    row.seller:SetText(ns.ShortName(s.seller) .. "\n|cff999999" .. age(GetTime() - s.time) .. "|r")
+    local cooling = ns.OnCooldown(s.seller)
+    row.ask:SetText(cooling and "Whispered" or s.asked and "Ask again" or "Whisper seller")
+    row.ask:SetEnabled(not cooling)
+    row:Show()
+end
+
+-- Returns how many pages there are.
+local function showShop(shown)
+    local shop = board.shop
+    shop.search:SetShown(shown)
+    shop.sort:SetShown(shown)
+    for _, fs in ipairs(shop.header) do fs:SetShown(shown) end
+    if not shown then
+        for _, row in ipairs(shop.rows) do row:Hide() end
+        return 1
+    end
+    local list = ns.ShopList(shopSearch, shopSort)
+    local pages = math.max(1, math.ceil(#list / SHOP_ROWS))
+    page = math.max(1, math.min(page, pages))
+    for i, row in ipairs(shop.rows) do
+        local s = list[(page - 1) * SHOP_ROWS + i]
+        if s then fillShopRow(row, s) else row:Hide() end
+    end
+    shop.sort:SetText(shopSort == "price" and "Cheapest first" or "Newest first")
+    board.summary:SetText(shopSearch ~= "" and ("%d of %d for sale match"):format(#list, #ns.sales)
+        or ("%d for sale in chat"):format(#ns.sales))
+    board.empty:SetShown(#list == 0)
+    board.empty:SetText(#ns.sales > 0 and "Nobody is selling that right now."
+        or "Nothing for sale heard yet. Listings go up as people sell in chat. Trade chat is busiest in a city.")
+    return pages
+end
+
+local function showPager(pages)
+    board.prev:SetShown(pages > 1)
+    board.next:SetShown(pages > 1)
+    board.prev:SetEnabled(page > 1)
+    board.next:SetEnabled(page < pages)
+    board.pageText:SetText(pages > 1 and ("Page %d of %d"):format(page, pages) or "")
 end
 
 -- Settings tab ----------------------------------------------------------------
@@ -378,14 +510,13 @@ function ns.Refresh()
     showFarm(tab == "farm")
     showEarnings(tab == "earnings")
     showSettings(tab == "settings")
+    local shopPages = showShop(tab == "shop")
     board.share:SetShown(tab == "earnings")
     board.filter:SetShown(tab == "board")
     if tab ~= "board" then
         for i = 1, PER_PAGE do cards[i]:Hide() end
-        board.empty:Hide()
-        board.prev:Hide()
-        board.next:Hide()
-        board.pageText:SetText("")
+        if tab ~= "shop" then board.empty:Hide() end
+        showPager(shopPages)
         return
     end
 
@@ -404,15 +535,11 @@ function ns.Refresh()
     board.empty:SetShown(#list == 0)
     board.empty:SetText(#all > 0 and "Nobody wants what you are carrying right now. Show all requests to see what is in demand."
         or "No buyers heard yet. Posters go up as people ask in chat. Trade chat is busiest in a city.")
-    board.prev:SetShown(pages > 1)
-    board.next:SetShown(pages > 1)
-    board.prev:SetEnabled(page > 1)
-    board.next:SetEnabled(page < pages)
-    board.pageText:SetText(pages > 1 and ("Page %d of %d"):format(page, pages) or "")
+    showPager(pages)
 end
 
 function ns.Show(name)
-    tab = name or tab
+    if name and name ~= tab then tab, page = name, 1 end
     if not board then createBoard() end
     board:Show()
     ns.Refresh()
