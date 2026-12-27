@@ -34,6 +34,8 @@ C_Container={GetContainerNumSlots=function(b) return b==0 and 16 or 0 end,GetCon
 ERR_TRADE_COMPLETE="Trade complete." Enum={TooltipDataType={Item=0}} TooltipDataProcessor={AddTooltipPostCall=function(_,f) tipHook=f end} hooks={} function hooksecurefunc(n,f) hooks[n]=f end
 vendor,auction,level,profs={}, {},60,{}
 function time() return 1000000+now end function date() return "2026-12-27" end
+C_AddOns={GetAddOnMetadata=function() return "test" end}
+function GetRealmName() return realm or "R" end
 function UnitLevel() return level end function GetProfessions() return 1,2,nil,nil,nil end function GetProfessionInfo(i) return "P","",profs[i] and profs[i][2] or 0,300,0,0,profs[i] and profs[i][1] or 0 end
 Auctionator={API={v1={GetAuctionPriceByItemID=function(_,id) return auction[id] end}}}
 C_Item={GetItemInfo=function(id) if vendor[id] then return "n","l",1,1,1,"","",20,"",1,vendor[id] end end,GetItemMaxStackSizeByID=function() return 20 end,GetItemIconByID=function() return 1 end}

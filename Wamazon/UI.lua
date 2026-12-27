@@ -9,9 +9,9 @@ local INK = { 0.23, 0.13, 0.05 }
 local board, badge
 local cards = {}
 local page = 1
-local onlyMatches = true
+local onlyMatches = false  -- items you carry come first either way
 local tab = "board"
-local TABS = { { "board", "Board" }, { "shop", "Shop" }, { "farm", "Farm" }, { "earnings", "Earnings" }, { "settings", "Settings" } }
+local TABS = { { "board", "Sell" }, { "shop", "Shop" }, { "farm", "Farm" }, { "earnings", "Earnings" }, { "settings", "Settings" } }
 local KEEP_ROWS = 10
 local MINIMUMS = { 0, 5000, 10000, 50000, 100000 }
 local FARM_ROWS = 14
@@ -62,7 +62,11 @@ end
 
 local function age(seconds)
     if seconds < 60 then return "just now" end
-    return math.floor(seconds / 60) .. " min ago"
+    if seconds < 3600 then return math.floor(seconds / 60) .. " min ago" end
+    local hours = math.floor(seconds / 3600)
+    if hours < 24 then return hours == 1 and "1 hour ago" or hours .. " hours ago" end
+    local days = math.floor(hours / 24)
+    return days == 1 and "1 day ago" or days .. " days ago"
 end
 
 -- Money colours are too pale to read on parchment.
@@ -113,6 +117,14 @@ local function createCard(index)
 
     card:SetScript("OnEnter", function(self)
         local b = self.bounty
+        if b.recent then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetHyperlink("item:" .. b.itemID)
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Nobody is asking for this right now.", 1, 1, 1)
+            GameTooltip:Show()
+            return
+        end
         local link = b.link or (b.match and b.match.link)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if link then
@@ -131,6 +143,10 @@ end
 
 local function fillCard(card, b)
     card.bounty = b
+    card:SetAlpha(1)
+    card.whisper:Show()
+    card.keep:Show()
+    card.close:Show()
     card.title:SetText(b.rush and "WANTED - RUSH" or "WANTED")
     card.stamp:SetShown(b.paidAt ~= nil)
     card.icon:SetAlpha(b.paidAt and 0.3 or 1)
@@ -173,6 +189,24 @@ local function fillCard(card, b)
         card.whisper:SetText(not b.match and "Not in bags" or b.asked and "Whisper again" or "Whisper buyer")
     end
     card.whisper:SetEnabled(not b.paidAt and (card.mail or (b.match ~= nil and not cooling)))
+    card:Show()
+end
+
+-- A plain card for something that was wanted lately: nobody to whisper, so no buttons.
+local function fillRecent(card, d)
+    card.bounty, card.mail = d, nil
+    card:SetAlpha(0.75)
+    card.title:SetText("RECENTLY WANTED")
+    card.stamp:Hide()
+    card.icon:SetAlpha(1)
+    card.icon:SetTexture(C_Item.GetItemIconByID(d.itemID) or "Interface\\Icons\\INV_Misc_QuestionMark")
+    card.name:SetText(d.name)
+    card.offer:SetText(d.each and "Last offer " .. plainMoney(d.each) .. " each" or "No price given")
+    card.have:SetText(d.have > 0 and ("You have %d"):format(d.have) or "Not in your bags")
+    card.buyer:SetText(("Asked for %s\n%s"):format(d.count == 1 and "once" or d.count .. " times", age(math.max(0, time() - d.last))))
+    card.whisper:Hide()
+    card.keep:Hide()
+    card.close:Hide()
     card:Show()
 end
 
@@ -305,6 +339,10 @@ function createShop()
         fs:SetText(column[2])
         shop.header[i] = fs
     end
+    shop.reports = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
+    shop.reports:SetSize(100, 20)
+    shop.reports:SetPoint("TOPRIGHT", -37, -96)
+    shop.reports:SetScript("OnClick", function() ns.ShowReports() end)
     for i = 1, SHOP_ROWS do
         local row = CreateFrame("Frame", nil, board)
         row:SetSize(560, 30)
@@ -320,11 +358,22 @@ function createShop()
             fs:SetJustifyH("LEFT")
             return fs
         end
-        row.name, row.price, row.seller = cell(29, 172), cell(207, 126), cell(337, 118)
+        row.name, row.price, row.seller = cell(29, 172), cell(207, 126), cell(337, 98)
         row.ask = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
         row.ask:SetSize(100, 22)
-        row.ask:SetPoint("RIGHT")
+        row.ask:SetPoint("RIGHT", -22, 0)
         row.ask:SetScript("OnClick", function() ns.AskSeller(row.sale) end)
+        row.wrong = CreateFrame("Button", nil, row, "UIPanelCloseButton")
+        row.wrong:SetSize(20, 20)
+        row.wrong:SetPoint("RIGHT")
+        row.wrong:SetScript("OnClick", function() GameTooltip:Hide() ns.ReportSale(row.sale) end)
+        row.wrong:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText("Wrong listing?")
+            GameTooltip:AddLine("Hides it and saves it to your reports.", 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        row.wrong:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row:SetScript("OnEnter", function(self)
             local s = self.sale
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -348,12 +397,12 @@ local function salePrice(s)
     local text = ns.Money(s.price) .. (s.unit == "each" and " each" or s.unit == "stack" and " per stack" or "")
     local verdict, auction = ns.JudgeSale(s)
     local note
-    if not s.each then
+    if not s.each and not s.unit and not s.stacks then
         note = "|cff999999for one or a stack?|r"
-    elseif auction then
+    elseif s.each and auction then
         note = (verdict == "good" and "|cff40ff40" or verdict == "high" and "|cffff6060" or "|cff999999")
             .. "Auction " .. ns.PlainMoney(auction) .. " each|r"
-    elseif s.unit ~= "each" and s.each ~= s.price then
+    elseif s.each and s.unit ~= "each" and s.each ~= s.price then
         note = "|cff999999" .. ns.PlainMoney(s.each) .. " each|r"
     end
     return text .. (note and "\n" .. note or "")
@@ -376,6 +425,8 @@ local function showShop(shown)
     local shop = board.shop
     shop.search:SetShown(shown)
     shop.sort:SetShown(shown)
+    shop.reports:SetShown(shown and ns.ReportCount() > 0)
+    shop.reports:SetText(("Reports (%d)"):format(ns.ReportCount()))
     for _, fs in ipairs(shop.header) do fs:SetShown(shown) end
     if not shown then
         for _, row in ipairs(shop.rows) do row:Hide() end
@@ -390,7 +441,7 @@ local function showShop(shown)
     end
     shop.sort:SetText(shopSort == "price" and "Cheapest first" or "Newest first")
     board.summary:SetText(shopSearch ~= "" and ("%d of %d for sale match"):format(#list, #ns.sales)
-        or ("%d for sale in chat"):format(#ns.sales))
+        or ("%d for sale (WTS). %d wanted (WTB) are in the Sell tab."):format(#ns.sales, #ns.List(false)))
     board.empty:SetShown(#list == 0)
     board.empty:SetText(#ns.sales > 0 and "Nobody is selling that right now."
         or "Nothing for sale heard yet. Listings go up as people sell in chat. Trade chat is busiest in a city.")
@@ -522,19 +573,22 @@ function ns.Refresh()
 
     local all = ns.List(false)
     local list = onlyMatches and matches or all
+    local wantedNow, carried = #all, #matches  -- counted before recent demand joins the list
+    local recent = ns.RecentDemand(onlyMatches)
+    for _, d in ipairs(recent) do list[#list + 1] = d end
     local pages = math.max(1, math.ceil(#list / PER_PAGE))
     page = math.max(1, math.min(page, pages))
 
     for i = 1, PER_PAGE do
         local b = list[(page - 1) * PER_PAGE + i]
-        if b then fillCard(cards[i], b) else cards[i]:Hide() end
+        if b and b.recent then fillRecent(cards[i], b) elseif b then fillCard(cards[i], b) else cards[i]:Hide() end
     end
 
-    board.summary:SetText(("%d wanted, %d in your bags"):format(#all, #matches))
+    board.summary:SetText(("%d wanted now (WTB), %d in your bags. %d more wanted in the last 7 days."):format(wantedNow, carried, #recent))
     board.filter:SetText(onlyMatches and "Show all requests" or "Show my matches")
     board.empty:SetShown(#list == 0)
-    board.empty:SetText(#all > 0 and "Nobody wants what you are carrying right now. Show all requests to see what is in demand."
-        or "No buyers heard yet. Posters go up as people ask in chat. Trade chat is busiest in a city.")
+    board.empty:SetText(wantedNow > 0 and "Nobody wants what you are carrying right now. Show all requests to see what is in demand."
+        or "No buyers heard yet. Posters go up as people ask in chat (WTB). Things for sale (WTS) are in the Shop tab.")
     showPager(pages)
 end
 
@@ -567,7 +621,7 @@ function ns.CreateButton()
     badge:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText("Wamazon")
-        GameTooltip:AddLine("Click to open the board. Drag to move.", 1, 1, 1)
+        GameTooltip:AddLine("Click to open Wamazon. Drag to move.", 1, 1, 1)
         GameTooltip:Show()
     end)
     badge:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -605,7 +659,7 @@ local function createPopup()
     popup.text:SetTextColor(INK[1], INK[2], INK[3])
     popup.text:SetShadowOffset(0, 0)
     popup.left = popupButton("Whisper", 10, function() popup:Hide() popup.onLeft() end)
-    popup.middle = popupButton("Open board", 107, function() popup:Hide() ns.Show("board") end)
+    popup.middle = popupButton("See all", 107, function() popup:Hide() ns.Show("board") end)
     popup.right = popupButton("Close", 204, function() popup:Hide() popup.onRight() end)
 end
 
@@ -641,4 +695,81 @@ function ns.AskAuto()
         function() popup.asking = nil WamazonDB.auto = false ns.Say("Automatic mode is off. Turn it on with /wamazon auto.") ns.Refresh() end,
         false)
     popup.asking = true
+end
+
+-- Report window -----------------------------------------------------------------
+
+local reports
+
+-- Shows text that can be selected and copied but not changed.
+local function copyBox(box, text)
+    box.copy = text
+    box:SetText(text)
+    box:SetCursorPosition(0)
+end
+
+local function setUpCopyBox(box)
+    box:SetAutoFocus(false)
+    box:SetFontObject("ChatFontNormal")
+    box:SetScript("OnEscapePressed", function() reports:Hide() end)
+    box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    box:SetScript("OnTextChanged", function(self, byUser)
+        if byUser then self:SetText(self.copy) self:HighlightText() end
+    end)
+end
+
+local function createReports()
+    reports = CreateFrame("Frame", "WamazonReportFrame", UIParent, "BackdropTemplate")
+    reports:Hide()
+    reports:SetSize(500, 400)
+    reports:SetPoint("CENTER")
+    reports:SetFrameStrata("DIALOG")
+    reports:EnableMouse(true)
+    paint(reports, { 0.20, 0.12, 0.06, 1 }, { 0.10, 0.06, 0.03 })
+    tinsert(UISpecialFrames, "WamazonReportFrame")
+    CreateFrame("Button", nil, reports, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -4, -4)
+    local function line(font, y, text)
+        local fs = reports:CreateFontString(nil, "OVERLAY", font)
+        fs:SetPoint("TOPLEFT", 16, y)
+        fs:SetText(text)
+    end
+    line("GameFontNormalLarge", -14, "Send a report")
+    line("GameFontHighlightSmall", -40, "Press Ctrl+C, paste it into your browser and submit. Needs a GitHub account.")
+    line("GameFontHighlightSmall", -84, "What it says. Seller names are only included if they are in the message itself.")
+
+    reports.url = CreateFrame("EditBox", nil, reports, "InputBoxTemplate")
+    reports.url:SetSize(440, 20)
+    reports.url:SetPoint("TOPLEFT", 22, -56)
+    setUpCopyBox(reports.url)
+
+    local scroll = CreateFrame("ScrollFrame", nil, reports, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 16, -104)
+    scroll:SetPoint("BOTTOMRIGHT", -36, 44)
+    reports.text = CreateFrame("EditBox", nil, scroll)
+    reports.text:SetMultiLine(true)
+    reports.text:SetSize(440, 250)
+    setUpCopyBox(reports.text)
+    scroll:SetScrollChild(reports.text)
+
+    local clear = CreateFrame("Button", nil, reports, "UIPanelButtonTemplate")
+    clear:SetSize(130, 24)
+    clear:SetPoint("BOTTOMLEFT", 16, 12)
+    clear:SetText("Sent, clear it")
+    clear:SetScript("OnClick", function()
+        ns.ClearReport(reports.wrong, reports.missed)
+        reports:Hide()
+        ns.Refresh()
+    end)
+end
+
+function ns.ShowReports()
+    if ns.ReportCount() == 0 then return ns.Say("No reports yet. Click the X beside a wrong listing in the Shop tab. Missed sale messages are added by themselves.") end
+    if not reports then createReports() end
+    local link, text
+    link, text, reports.wrong, reports.missed = ns.BuildReport()
+    copyBox(reports.url, link)
+    copyBox(reports.text, text)
+    reports:Show()
+    reports.url:SetFocus()  -- selected and ready for Ctrl+C
+    reports.url:HighlightText()
 end

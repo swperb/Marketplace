@@ -25,6 +25,11 @@ local function worthAsking(b, now)
         and (not b.wanted or b.give >= b.wanted or b.unit)
 end
 
+-- After a relog, buyers you already whispered are left alone for a while.
+function ns.RestBuyer(buyer)
+    autoTold[buyer] = GetTime()
+end
+
 function ns.AutoTick()
     if not WamazonDB.auto then return end
     local now = GetTime()

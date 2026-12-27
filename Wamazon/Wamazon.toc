@@ -2,7 +2,7 @@
 ## Title: Wamazon
 ## Notes: Finds buyers for what is in your bags, lists what others sell in chat and tracks your gold. Nobody else needs the add-on.
 ## Author: Wamazon contributors
-## Version: 0.4.0
+## Version: 0.4.1
 ## OptionalDeps: Auctionator, Marketplace
 ## SavedVariables: WamazonDB
 

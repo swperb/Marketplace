@@ -2,8 +2,8 @@
 local ADDON, ns = ...
 local Parser = ns.Parser
 
-local LIFETIME = 15 * 60     -- seconds a poster stays up after the last request
-local MAX_BOUNTIES = 100
+local LIFETIME = 30 * 60     -- seconds a poster stays up after the last request
+local MAX_BOUNTIES = 200
 local WHISPER_COOLDOWN = 30  -- seconds before the same buyer can be whispered again
 
 ns.bounties = {}             -- key -> bounty
@@ -100,7 +100,9 @@ local function appraise(bounty)
         -- Price for one, when the buyer said enough to work it out.
         bounty.each = bounty.unit == "each" and bounty.price
             or bounty.unit == "stack" and bounty.price / size
-            or wanted and bounty.price / wanted or nil
+            or wanted and bounty.price / wanted
+            -- Something that does not stack is always priced for one.
+            or C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(itemID) == 1 and bounty.price or nil
     end
     bounty.verdict = ns.Judge(itemID, bounty.each)
     if not item then return end
@@ -178,12 +180,13 @@ local function refreshUI()
     if ns.Refresh then ns.Refresh() end
 end
 
-function ns.AddMessage(text, buyer, demo)
+-- at is when an older, saved message was heard.
+local function addRequests(text, buyer, demo, at)
     local found = Parser.Parse(text)
     for _, b in ipairs(found) do
         local key = buyer .. ":" .. (b.itemID or b.name)
         local old = ns.bounties[key]
-        b.key, b.buyer, b.text, b.time, b.demo = key, buyer, text, GetTime(), demo
+        b.key, b.buyer, b.text, b.time, b.demo = key, buyer, text, at or GetTime(), demo
         if old and old.paidAt and GetTime() - old.paidAt > 300 then old = nil end  -- a fresh order
         b.alerted = old and old.alerted
         b.hidden = old and old.hidden
@@ -195,11 +198,50 @@ function ns.AddMessage(text, buyer, demo)
         ns.bounties[key] = b
         rematch(key, b)
         local itemID = b.itemID or (b.matchKind == "exact" and b.match.itemID)
-        if not old and not demo and itemID then ns.RecordDemand(itemID, b.name, b.each) end
+        if not old and not demo and not at and itemID then ns.RecordDemand(itemID, b.name, b.each) end
         prune()
     end
-    ns.AddSales(text, buyer, demo)
     if #found > 0 then refreshUI() end
+end
+
+function ns.AddMessage(text, buyer, demo, public)
+    addRequests(text, buyer, demo)
+    ns.AddSales(text, buyer, demo, public)
+end
+
+-- Posters survive a /reload or relog, together with how far you got with each buyer.
+local PROGRESS = { "alerted", "hidden", "asked", "replied", "mailed", "declined" }
+
+local function saveBounties()
+    prune()
+    local saved = {}
+    for _, b in pairs(ns.bounties) do
+        if not b.demo then
+            local m = { buyer = b.buyer, text = b.text, key = b.key, at = time() - (GetTime() - b.time) }
+            for _, field in ipairs(PROGRESS) do m[field] = b[field] end
+            if b.paidAt then m.paid = time() - (GetTime() - b.paidAt) end
+            saved[#saved + 1] = m
+        end
+    end
+    WamazonDB.requests, WamazonDB.requestsRealm = saved, GetRealmName()
+end
+
+local function loadBounties()
+    local saved = WamazonDB.requestsRealm == GetRealmName() and WamazonDB.requests or {}
+    WamazonDB.requests = nil
+    table.sort(saved, function(a, b) return a.at < b.at end)
+    for _, m in ipairs(saved) do
+        addRequests(m.text, m.buyer, nil, GetTime() - math.max(0, time() - m.at))
+    end
+    for _, m in ipairs(saved) do
+        local b = ns.bounties[m.key]
+        if b then
+            for _, field in ipairs(PROGRESS) do b[field] = m[field] end
+            if m.paid then b.paidAt = GetTime() - math.max(0, time() - m.paid) end
+            if m.asked then ns.RestBuyer(m.buyer) end
+        end
+    end
+    prune()
 end
 
 local function rematchAll()
@@ -343,8 +385,11 @@ frame:RegisterEvent("CHAT_MSG_YELL")
 frame:RegisterEvent("CHAT_MSG_GUILD")
 frame:RegisterEvent("CHAT_MSG_WHISPER")
 
+local PUBLIC = { CHAT_MSG_CHANNEL = true, CHAT_MSG_SAY = true, CHAT_MSG_YELL = true }
+
 -- Events that go straight to one function in Auto.lua.
 local ROUTES = {
+    PLAYER_LOGOUT = function() saveBounties() ns.SaveSales() end,
     TRADE_SHOW = function() ns.OnTradeShow() end,
     TRADE_ACCEPT_UPDATE = function(...) ns.OnTradeAccept(...) end,
     TRADE_CLOSED = function() ns.OnTradeClosed() end,
@@ -368,9 +413,14 @@ frame:SetScript("OnEvent", function(self, event, ...)
         if WamazonDB.popups == nil then WamazonDB.popups = true end
         if WamazonDB.plug == nil then WamazonDB.plug = true end
         WamazonDB.keep = WamazonDB.keep or {}
+        WamazonDB.reports = WamazonDB.reports or {}
+        WamazonDB.handled = WamazonDB.handled or {}
+        WamazonDB.missed = WamazonDB.missed or {}
         WamazonDB.minimum = WamazonDB.minimum or 0
         ns.InitLedger()
         ns.InitAuto()
+        loadBounties()
+        ns.LoadSales()
         ns.CreateButton()
         if WamazonDB.auto then
             say("Automatic mode is on: I whisper buyers for you. Type /wamazon auto to turn it off.")
@@ -388,7 +438,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         if not text or not sender or sender == "" then return end
         if guid and guid == UnitGUID("player") then return end
         if event == "CHAT_MSG_WHISPER" then ns.OnWhisper(text, sender) end
-        ns.AddMessage(text, sender)
+        ns.AddMessage(text, sender, nil, PUBLIC[event])
         refreshUI()
     end
 end)
@@ -404,15 +454,21 @@ SlashCmdList.WAMAZON = function(input)
         say("Sound is " .. (WamazonDB.sound and "on." or "off."))
     elseif cmd == "auto" then
         ns.ToggleAuto()
+    elseif cmd == "sell" then
+        ns.Show("board")
     elseif cmd == "shop" or cmd == "farm" or cmd == "earnings" or cmd == "settings" then
         ns.Show(cmd)
+    elseif cmd == "reports" then
+        ns.ShowReports()
+    elseif cmd == "missed" then
+        ns.PrintMissed()
     elseif cmd == "clear" then
         ns.bounties, ns.sales = {}, {}
         refreshUI()
-        say("Board and shop cleared.")
+        say("Sell and Shop tabs cleared.")
     elseif cmd == "" then
         ns.Toggle()
     else
-        say("/wamazon opens the board. Also: /wamazon shop, auto, farm, earnings, settings, test, sound, clear")
+        say("/wamazon opens the window. Also: /wamazon sell, shop, missed, reports, auto, farm, earnings, settings, test, sound, clear")
     end
 end

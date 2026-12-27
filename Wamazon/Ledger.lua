@@ -68,6 +68,28 @@ function ns.LiveDemand(itemID)
     return buyers, best
 end
 
+-- Items people asked for in the last 7 days that nobody is asking for right now.
+-- What you carry comes first, then the most recent.
+function ns.RecentDemand(onlyCarried)
+    local live, list = {}, {}
+    for _, b in pairs(ns.bounties) do
+        local id = b.itemID or (b.match and b.match.itemID)
+        if id then live[id] = true end
+    end
+    for id, d in pairs(WamazonDB.demand) do
+        local have = not WamazonDB.keep[id] and ns.bags[id] and ns.bags[id].count or 0
+        if not live[id] and time() - d.last <= DEMAND_DAYS * 86400 and (have > 0 or not onlyCarried) then
+            list[#list + 1] = { recent = true, itemID = id, name = d.name, count = d.count, each = d.each, last = d.last, have = have }
+        end
+    end
+    table.sort(list, function(a, b)
+        if (a.have > 0) ~= (b.have > 0) then return a.have > 0 end
+        if a.last ~= b.last then return a.last > b.last end
+        return a.itemID < b.itemID
+    end)
+    return list
+end
+
 local function addTooltipLines(tooltip, data)
     local id = data and data.id
     if not id or ns.IsSecret(id) or not WamazonDB or not WamazonDB.demand then return end

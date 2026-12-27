@@ -5,8 +5,9 @@ Nobody else needs the add-on: it reads ordinary "WTB" and "WTS" chat messages an
 
 ## Features
 
-- **Poster board** of everyone buying in chat, with the items you are carrying first
+- **Sell tab** with a WANTED poster for everyone buying in chat, with the items you are carrying first, then what was wanted in the last 7 days
 - **Shop tab** listing everything being sold in chat: search it, sort by price or newest, and whisper a seller with one click
+- **Reports**: hide a wrong listing with one click, and send it with a link that opens a filled-in bug report
 - **Automatic mode** (asks before it is first turned on): whispers buyers, spots replies and puts the right items in the trade window. The first automatic whisper to each buyer mentions Wamazon; Settings turns that off
 - **COD mail** filled in for you, with the price checked
 - **Price check** against vendor prices and, if installed, Auctionator
@@ -19,11 +20,11 @@ You always press Trade and Send yourself.
 
 ## Install
 
-Download `Wamazon-0.4.0.zip` from [Releases](https://github.com/swperb/Wamazon/releases/latest), unzip it into `World of Warcraft\_forever_\Interface\AddOns`, and restart the game.
+Download `Wamazon-0.4.1.zip` from [Releases](https://github.com/swperb/Wamazon/releases/latest), unzip it into `World of Warcraft\_forever_\Interface\AddOns`, and restart the game.
 
 ## Commands
 
-`/wamazon` opens the board. Also: `/wamazon shop`, `auto`, `farm`, `earnings`, `settings`, `test`, `sound`, `clear`.
+`/wamazon` opens the window. Also: `/wamazon sell`, `shop`, `missed`, `reports`, `auto`, `farm`, `earnings`, `settings`, `test`, `sound`, `clear`.
 
 ## Limits
 

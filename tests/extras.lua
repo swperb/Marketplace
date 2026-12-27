@@ -34,6 +34,8 @@ C_Container={GetContainerNumSlots=function(b) return b==0 and 16 or 0 end,GetCon
 ERR_TRADE_COMPLETE="Trade complete." Enum={TooltipDataType={Item=0}} TooltipDataProcessor={AddTooltipPostCall=function(_,f) tipHook=f end} hooks={} function hooksecurefunc(n,f) hooks[n]=f end
 vendor,auction,level,profs={}, {},60,{}
 function time() return 1000000+now end function date() return "2026-12-27" end
+C_AddOns={GetAddOnMetadata=function() return "test" end}
+function GetRealmName() return realm or "R" end
 function UnitLevel() return level end function GetProfessions() return 1,2,nil,nil,nil end function GetProfessionInfo(i) return "P","",profs[i] and profs[i][2] or 0,300,0,0,profs[i] and profs[i][1] or 0 end
 Auctionator={API={v1={GetAuctionPriceByItemID=function(_,id) return auction[id] end}}}
 C_Item={GetItemInfo=function(id) if vendor[id] then return "n","l",1,1,1,"","",20,"",1,vendor[id] end end,GetItemMaxStackSizeByID=function() return 20 end,GetItemIconByID=function() return 1 end}
@@ -111,5 +113,17 @@ fire("CHAT_MSG_WHISPER","No, thanks!","Uma","","","","",0,0,"",0,2,"x") eq("refu
 partner="Uma" fire("TRADE_SHOW") drain() eq("declined not filled",next(tradeItems),nil)
 -- share only on click, not repeatedly
 local n=#sent ns.Show("earnings") eq("no share yet",#sent,n) press("Share with guild") press("Share with guild") eq("shared once",#sent,n+1) eq("guild",sent[#sent][2],"GUILD") LOG("share: "..sent[#sent][1])
+-- recent demand follows the live buyers, without buttons, and leaves after 7 days
+do local function shown() local r={} for _,f in ipairs(frames) do if f.bounty and f.shown then r[#r+1]=f end end return r end
+  now=5000 ns.bounties={} WamazonDB.demand={[2450]={name="Briarthorn",count=3,last=time()-7200,each=20000},[9]={name="Old",count=1,last=time()-8*86400},[2447]={name="Peacebloom",count=1,last=time()-60},[77]={name="Far",count=1,last=time()-90000}}
+  bag={stack(2450,5,"Briarthorn")} fire("BAG_UPDATE_DELAYED") ns.Show("sell") ns.Show("board") local c=shown()
+  eq("three recent",#c,3) eq("carried first",c[1].name.text,"Briarthorn") eq("offer",c[1].offer.text,"Last offer 2g each") eq("asked",c[1].buyer.text,"Asked for 3 times\n2 hours ago") eq("no price",c[2].offer.text,"No price given") eq("a day",c[3].buyer.text,"Asked for once\n1 day ago")
+  eq("no button",c[1].whisper.shown,false) for _,f in ipairs(c) do f.scripts.OnEnter(f) end
+  chat("WTB 5x "..A.." 2g each","Liv") c=shown() eq("live first",c[1].bounty.buyer,"Liv") eq("button back",c[1].whisper.shown,true) eq("not listed twice",#c,3)
+  local size=C_Item.GetItemMaxStackSizeByID C_Item.GetItemMaxStackSizeByID=function(id) return id==14 and 1 or id~=15 and 20 or nil end
+  chat("WTB "..L(14,"Harnessing Shadows").." 70g","Sit") eq("single item offer kept",WamazonDB.demand[14].each,700000) chat("WTB "..L(15,"Unloaded").." 70g","Sit") eq("unknown stays unknown",WamazonDB.demand[15].each,nil)
+  chat("WTB "..B.." 2g","Sit") eq("stackable stays unclear",WamazonDB.demand[2447].each,nil) C_Item.GetItemMaxStackSizeByID=size
+  local n=#sent for i=1,5 do now=now+300 tick() end for i=n+1,#sent do eq("only live buyers whispered",sent[i][3]=="Liv" or sent[i][3]=="Sit",true) end end
+SlashCmdList.WAMAZON("sell") eq("sell tab",press("Shop")~=false,true) eq("sell command",press("Sell")~=false,true)
 LOG(pass.." passed, "..fail.." failed")
 FAILED=fail
